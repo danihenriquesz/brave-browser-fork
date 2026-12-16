@@ -33,6 +33,25 @@ cd "$root/src/brave"
 export PATH="$PWD/vendor/depot_tools:$PATH"
 pnpm run init --target_os=ios --no-history
 df -h .
+# The bundled Node binary defaults to a 2 GiB heap, which is too small for the
+# wallet Webpack build. Set the limit in the GN action so Siso always sees it.
+python3 - "$root/src/brave/build/node_action.gni" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+source = path.read_text()
+before = '''    response_file_contents = [
+      rebase_path(node_bin, root_build_dir),
+      rebase_path(_node_script, root_build_dir),'''
+after = '''    response_file_contents = [
+      rebase_path(node_bin, root_build_dir),
+      "--max-old-space-size=4096",
+      rebase_path(_node_script, root_build_dir),'''
+if source.count(before) != 1:
+    raise SystemExit("Could not safely configure Node build memory")
+path.write_text(source.replace(before, after))
+PY
 # Run the official pre-action explicitly. Xcode can otherwise ignore a failed pre-action.
 python3 ios/brave-ios/scripts/scheme_preaction.py --platform_name iphoneos --configuration Release
 test -d ../out/ios_current_link/BraveCore.xcframework
