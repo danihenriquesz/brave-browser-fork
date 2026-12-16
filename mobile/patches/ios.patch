@@ -328,9 +328,18 @@ index 71b2f62d..f0a08623 100644
        Logger.module.error("Failed to load wallet. One or more services were unavailable")
        return nil
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-index 6f2db76d..44c4b4ba 100644
+index 6f2db76d..86118059 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
+@@ -296,7 +296,7 @@ public class BrowserViewController: UIViewController {
+   /// edits that also write the keyrings pref.
+   private var isWalletCreated: Bool = false {
+     didSet {
+-      UserScriptManager.shared.isWalletCreated = isWalletCreated
++      UserScriptManager.forProfile(profileController.profile).isWalletCreated = isWalletCreated
+     }
+   }
+ 
 @@ -307,6 +307,7 @@ public class BrowserViewController: UIViewController {
    public init(
      windowId: UUID,
@@ -348,7 +357,18 @@ index 6f2db76d..44c4b4ba 100644
        privateBrowsingManager: privateBrowsingManager,
        tabCreationFactory: TabStateFactory.create
      )
-@@ -1558,7 +1561,8 @@ public class BrowserViewController: UIViewController {
+@@ -494,7 +497,9 @@ public class BrowserViewController: UIViewController {
+   fileprivate func didInit() {
+     updateApplicationShortcuts()
+     tabManager.addDelegate(self)
+-    UserScriptManager.shared.fetchWalletScripts(from: profileController.braveWalletAPI)
++    UserScriptManager.forProfile(profileController.profile).fetchWalletScripts(
++      from: profileController.braveWalletAPI
++    )
+     downloadQueue.delegate = self
+ 
+     // Observe some user preferences
+@@ -1558,7 +1563,8 @@ public class BrowserViewController: UIViewController {
    private func checkCrashRestorationOrSetupTabs() {
      if crashedLastSession {
        // Make sure there's at least one real tab open
@@ -358,7 +378,7 @@ index 6f2db76d..44c4b4ba 100644
        if !canRestoreTabs {
          tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          presentCrashReporterCalloutIfNeeded()
-@@ -1606,7 +1610,7 @@ public class BrowserViewController: UIViewController {
+@@ -1606,7 +1612,7 @@ public class BrowserViewController: UIViewController {
          self.presentCrashReporterCalloutIfNeeded()
        },
        noCallback: { _ in
@@ -367,7 +387,7 @@ index 6f2db76d..44c4b4ba 100644
          self.tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          self.presentCrashReporterCalloutIfNeeded()
        }
-@@ -2695,7 +2699,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2695,7 +2701,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
        profile = profile.offTheRecordProfile
      }
      if let cryptoStore = self.walletStore?.cryptoStore
@@ -376,7 +396,7 @@ index 6f2db76d..44c4b4ba 100644
      {
        cryptoStore.rejectAllPendingWebpageRequests()
      }
-@@ -2741,7 +2745,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2741,7 +2747,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
      }
      guard
        let cryptoStore = self.walletStore?.cryptoStore
@@ -385,6 +405,19 @@ index 6f2db76d..44c4b4ba 100644
      else {
        return false
      }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Helpers/TabBrowserData.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Helpers/TabBrowserData.swift
+index 56fb0993..9d16c589 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Helpers/TabBrowserData.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Helpers/TabBrowserData.swift
+@@ -264,7 +264,7 @@ class TabBrowserData: NSObject, TabObserver {
+ 
+   private func updateInjectedScripts() {
+     guard let tab else { return }
+-    UserScriptManager.shared.loadCustomScripts(
++    UserScriptManager.forProfile(tab.profile).loadCustomScripts(
+       into: tab,
+       userScripts: userScripts,
+       customScripts: customUserScripts
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/LinkPreviewViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/LinkPreviewViewController.swift
 index 8b76e139..24eac013 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/LinkPreviewViewController.swift
@@ -980,6 +1013,28 @@ index 74619850..c399345b 100644
    @MainActor fileprivate func deleteDataRecords(forDomain domain: String) async {
      await deleteDataRecords(forDomains: Set([domain]))
    }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
+index a44ad9ae..d4b061ea 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
+@@ -14,7 +14,16 @@ import os.log
+ private class ScriptLoader: TabContentScriptLoader {}
+ 
+ class UserScriptManager {
+-  static let shared = UserScriptManager()
++  private static var profileManagers: [String: UserScriptManager] = [:]
++
++  static func forProfile(_ profile: any Profile) -> UserScriptManager {
++    assert(Thread.isMainThread)
++    let key = profile.originalProfile.name
++    if let manager = profileManagers[key] { return manager }
++    let manager = UserScriptManager()
++    profileManagers[key] = manager
++    return manager
++  }
+ 
+   static let securityToken = ScriptLoader.uniqueID
+   static let walletSolanaNameSpace = "W\(ScriptLoader.uniqueID)"
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift b/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift
 index f90b6b27..6a69f3df 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift

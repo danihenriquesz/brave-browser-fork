@@ -125,6 +125,24 @@ swiftc -swift-version 5 -parse-as-library -I "$scratch" -L "$scratch" -lShared -
   -o "$scratch/profile-webkit"
 DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-webkit"
 
+# Check that the production script-manager registry uses the original profile.
+python3 - "$core" "$scratch" <<'PY'
+from pathlib import Path
+import sys
+
+core, scratch = map(Path, sys.argv[1:])
+source = (core / "ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift").read_text()
+start = source.index("  private static var profileManagers:")
+end = source.index("  static let securityToken", start)
+(scratch / "UserScriptManagerFixture.swift").write_text(
+    "import Foundation\nclass UserScriptManager {\n" + source[start:end]
+    + "  var isWalletCreated = false\n}\n"
+)
+PY
+swiftc -parse-as-library "$scratch/UserScriptManagerFixture.swift" \
+  "$here/MacUserScriptProfileTests.swift" -o "$scratch/profile-scripts"
+"$scratch/profile-scripts"
+
 # Use the actual data and session code with Brave's Core Data model. UIKit and
 # iOS-only file protection are adapted for this macOS regression test.
 python3 - "$core" "$scratch" <<'PY'

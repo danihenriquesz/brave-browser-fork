@@ -9,6 +9,7 @@ on:
       - 'mobile/tests/*WalletProfile*'
       - 'mobile/tests/*ProfileLoader*'
       - 'mobile/tests/*ProfileWebKit*'
+      - 'mobile/tests/*UserScriptProfile*'
       - 'mobile/tests/check-ios-foundation-macos.sh'
       - '.github/workflows/profile-foundation-macos.yml'
 permissions:
@@ -29,6 +30,7 @@ jobs:
           git -C "$core" sparse-checkout set --no-cone \
             /ios/app/brave_core_main.mm \
             /ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift \
+            /ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift \
             /ios/brave-ios/Sources/Data/models/DataController.swift \
             /ios/brave-ios/Sources/Data/models/InMemoryDataController.swift \
             /ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
@@ -43,6 +45,7 @@ jobs:
           git -C "$core" apply \
             --include=ios/app/brave_core_main.mm \
             --include=ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift \
+            --include=ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift \
             --include=ios/brave-ios/Sources/Data/models/DataController.swift \
             --include=ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTab.swift \
