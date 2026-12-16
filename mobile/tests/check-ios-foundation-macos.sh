@@ -25,6 +25,13 @@ extension Logger {
   static var module: Logger { Logger(subsystem: "brave.profile.tests", category: "tests") }
 }
 SWIFT
+cat > "$scratch/ImageSupport.swift" <<'SWIFT'
+import Foundation
+public final class UIImage {
+  public init?(data: Data) { return nil }
+  public func jpegData(compressionQuality: Double) -> Data? { nil }
+}
+SWIFT
 
 swiftc -emit-module -emit-library -module-name Shared \
   "$here/../overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift" \
@@ -37,8 +44,8 @@ swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   -o "$scratch/profile-preferences"
 DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-preferences"
 
-# Use the actual queue and deletion code with a small test model. UIKit and
-# iOS-only file protection are omitted from this macOS regression test.
+# Use the actual data and session code with Brave's Core Data model. UIKit and
+# iOS-only file protection are adapted for this macOS regression test.
 python3 - "$core" "$scratch" <<'PY'
 from pathlib import Path
 import re
@@ -62,11 +69,19 @@ if count != 2:
 (scratch / "InMemoryDataController.swift").write_text(
     (models / "InMemoryDataController.swift").read_text().replace("import UIKit\n", "")
 )
+for filename in ["SessionTab.swift", "SessionTabGroup.swift", "SessionWindow.swift"]:
+    (scratch / filename).write_text((models / filename).read_text().replace("import UIKit\n", ""))
 PY
 
-swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
+xcrun momc "$core/ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel" \
+  "$scratch/Model.mom"
+
+swiftc -parse-as-library -module-name Data -I "$scratch" -L "$scratch" -lShared \
   "$scratch/DataController.swift" "$scratch/InMemoryDataController.swift" \
   "$core/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift" \
+  "$scratch/SessionTab.swift" "$scratch/SessionTabGroup.swift" "$scratch/SessionWindow.swift" \
+  "$scratch/ImageSupport.swift" \
   "$scratch/LoggingSupport.swift" "$here/MacDataControllerTests.swift" \
   -o "$scratch/profile-data"
-DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-data" "$scratch"
+DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" \
+  "$scratch/profile-data" "$scratch" "$scratch/Model.mom"

@@ -27,11 +27,17 @@ jobs:
             /ios/brave-ios/Sources/Data/models/DataController.swift \
             /ios/brave-ios/Sources/Data/models/InMemoryDataController.swift \
             /ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
+            /ios/brave-ios/Sources/Data/models/SessionTab.swift \
+            /ios/brave-ios/Sources/Data/models/SessionTabGroup.swift \
+            /ios/brave-ios/Sources/Data/models/SessionWindow.swift \
+            /ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel/contents \
             /ios/brave-ios/Sources/Preferences/Preferences.swift
           git -C "$core" checkout --quiet HEAD
           git -C "$core" apply \
             --include=ios/brave-ios/Sources/Data/models/DataController.swift \
             --include=ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
+            --include=ios/brave-ios/Sources/Data/models/SessionTab.swift \
+            --include=ios/brave-ios/Sources/Data/models/SessionTabGroup.swift \
             --include=ios/brave-ios/Sources/Preferences/Preferences.swift \
             "$GITHUB_WORKSPACE/mobile/patches/ios.patch"
       - name: Exercise profile data and preferences

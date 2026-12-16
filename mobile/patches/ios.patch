@@ -105,6 +105,29 @@ index 0dfa3bcb..3580ede8 100644
        let preferPredicate = NSPredicate(format: "self == %@", windowId)
        conditions.prefersToActivateForTargetContentIdentifierPredicate = preferPredicate
      }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
+index 6f2db76d..57125f99 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
+@@ -1558,7 +1558,8 @@ public class BrowserViewController: UIViewController {
+   private func checkCrashRestorationOrSetupTabs() {
+     if crashedLastSession {
+       // Make sure there's at least one real tab open
+-      let canRestoreTabs = !SessionTab.all().compactMap({ $0.url }).isEmpty
++      let canRestoreTabs = !SessionTab.all(controller: tabManager.sessionDataController)
++        .compactMap({ $0.url }).isEmpty
+       if !canRestoreTabs {
+         tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
+         presentCrashReporterCalloutIfNeeded()
+@@ -1606,7 +1607,7 @@ public class BrowserViewController: UIViewController {
+         self.presentCrashReporterCalloutIfNeeded()
+       },
+       noCallback: { _ in
+-        SessionTab.deleteAll()
++        SessionTab.deleteAll(controller: self.tabManager.sessionDataController)
+         self.tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
+         self.presentCrashReporterCalloutIfNeeded()
+       }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
 index 1d6284a1..bce6b763 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
@@ -142,10 +165,50 @@ index 1d6284a1..bce6b763 100644
        let profilePath = FileManager.default.containerURL(
          forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-index 74619850..34b79d85 100644
+index 74619850..7ab84c53 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-@@ -322,7 +322,7 @@ class TabManager: NSObject {
+@@ -98,6 +98,7 @@ class TabManager: NSObject {
+   var tempTabs: [any TabState]?
+   private weak var rewards: BraveRewards?
+   private let profile: any Profile
++  let sessionDataController: DataController
+   private weak var tabGeneratorAPI: BraveTabGeneratorAPI?
+   private var domainFrc = Domain.frc()
+   private let syncedTabsQueue = DispatchQueue(label: "synced-tabs-queue")
+@@ -135,6 +136,7 @@ class TabManager: NSObject {
+     self.windowId = windowId
+     self.rewards = rewards
+     self.profile = profile
++    self.sessionDataController = DataController.shared
+     self.tabGeneratorAPI = braveCore?.tabGeneratorAPI
+     self.historyAPI = braveCore?.historyAPI
+     self.privateBrowsingManager = privateBrowsingManager
+@@ -273,17 +275,21 @@ class TabManager: NSObject {
+   @MainActor private static func openBaseDomainsInAllWindows(
+     isPrivate: Bool,
+     excluding excludedTab: (any TabState)? = nil,
+-    excludingWindows excludedWindowIds: [UUID] = []
++    excludingWindows excludedWindowIds: [UUID] = [],
++    controller: DataController
+   ) -> Set<String> {
+     let openURLs =
+       tabManagersInConnectedWindows
++      .filter { $0.sessionDataController === controller }
+       .flatMap { $0.tabs(isPrivate: isPrivate) }
+       .filter { $0 !== excludedTab }
+       .compactMap { $0.lastCommittedURL }
+     let dormantWindowIds = Self.dormantWindowIds.filter { !excludedWindowIds.contains($0) }
+     let dormantURLs =
+       dormantWindowIds.isEmpty
+-      ? [] : SessionTab.allURLs(isPrivate: isPrivate, inWindows: dormantWindowIds)
++      ? [] : SessionTab.allURLs(
++        isPrivate: isPrivate, inWindows: dormantWindowIds, controller: controller
++      )
+     return Set((openURLs + dormantURLs).compactMap { $0.urlToShred?.baseDomain })
+   }
+ 
+@@ -322,7 +328,7 @@ class TabManager: NSObject {
        "Creating a web view configuration with this flag enabled is not valid"
      )
      let configuration: WKWebViewConfiguration = .init()
@@ -154,7 +217,85 @@ index 74619850..34b79d85 100644
      configuration.userContentController = WKUserContentController()
      configuration.prepareBraveConfiguration()
      return configuration
-@@ -832,7 +832,7 @@ class TabManager: NSObject {
+@@ -347,7 +353,8 @@ class TabManager: NSObject {
+         tabId: $0.id,
+         interactionState: $0.sessionData ?? Data(),
+         title: $0.title ?? "",
+-        url: $0.visibleURL ?? TabManager.ntpInteralURL
++        url: $0.visibleURL ?? TabManager.ntpInteralURL,
++        controller: sessionDataController
+       )
+     })
+ 
+@@ -403,7 +410,7 @@ class TabManager: NSObject {
+     }
+ 
+     if let tabId = tab?.id {
+-      SessionTab.setSelected(tabId: tabId)
++      SessionTab.setSelected(tabId: tabId, controller: sessionDataController)
+     }
+ 
+     UIImpactFeedbackGenerator(style: .light).vibrate()
+@@ -427,7 +434,7 @@ class TabManager: NSObject {
+     }
+ 
+     if let tabID = tab?.id {
+-      SessionTab.touch(tabId: tabID)
++      SessionTab.touch(tabId: tabID, controller: sessionDataController)
+     }
+ 
+     guard let newSelectedTab = tab, let previousTab = previous,
+@@ -661,7 +668,7 @@ class TabManager: NSObject {
+       return
+     }
+     let allTabIds = allTabs.compactMap { $0.id }
+-    SessionTab.saveTabOrder(tabIds: allTabIds)
++    SessionTab.saveTabOrder(tabIds: allTabIds, controller: sessionDataController)
+   }
+ 
+   @MainActor func configureTab(
+@@ -694,7 +701,8 @@ class TabManager: NSObject {
+         tabId: tab.id,
+         title: Strings.newTab,
+         tabURL: request?.url ?? TabManager.ntpInteralURL,
+-        isPrivate: isPrivate
++        isPrivate: isPrivate,
++        controller: sessionDataController
+       )
+     }
+ 
+@@ -762,7 +770,8 @@ class TabManager: NSObject {
+           return ($0.id, sessionData, $0.title ?? "", $0.visibleURL ?? TabManager.ntpInteralURL)
+         }
+         return nil
+-      })
++      }),
++      controller: sessionDataController
+     )
+   }
+ 
+@@ -776,7 +785,8 @@ class TabManager: NSObject {
+       tabId: tab.id,
+       interactionState: tab.sessionData ?? Data(),
+       title: tab.title ?? "",
+-      url: tab.visibleURL ?? TabManager.ntpInteralURL
++      url: tab.visibleURL ?? TabManager.ntpInteralURL,
++      controller: sessionDataController
+     )
+     if saveOrder {
+       saveTabOrder()
+@@ -796,7 +806,9 @@ class TabManager: NSObject {
+     Task { @MainActor in
+       // Private tabs use a non-persistent data store, so only regular tabs can keep a website's
+       // persistent data alive across launches.
+-      let openBaseDomains = Self.openBaseDomainsInAllWindows(isPrivate: false)
++      let openBaseDomains = Self.openBaseDomainsInAllWindows(
++        isPrivate: false, controller: sessionDataController
++      )
+       let isSiteClosed: (URL) -> Bool = { url in
+         guard let baseDomain = url.urlToShred?.baseDomain else { return false }
+         return !openBaseDomains.contains(baseDomain)
+@@ -832,7 +844,7 @@ class TabManager: NSObject {
        }
  
        // iterate over WKWebsiteDataStore data records
@@ -163,7 +304,61 @@ index 74619850..34b79d85 100644
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypesIncludingPrivate()
        )
        for record in dataRecords {
-@@ -1141,7 +1141,7 @@ class TabManager: NSObject {
+@@ -906,7 +918,8 @@ class TabManager: NSObject {
+       // Ensure that no other tabs are open for this domain
+       let openBaseDomains = Self.openBaseDomainsInAllWindows(
+         isPrivate: tab.isPrivate,
+-        excluding: tab
++        excluding: tab,
++        controller: sessionDataController
+       )
+       guard !openBaseDomains.contains(baseDomain) else { return }
+       // If the app terminates before this delayed task runs, it is recovered on startup at the
+@@ -927,7 +940,9 @@ class TabManager: NSObject {
+       let tabManager = tabManagersInConnectedWindows.first
+     else { return }
+     for isPrivate in [false, true] {
+-      let urls = SessionTab.allURLs(isPrivate: isPrivate, inWindows: windowIds)
++      let urls = SessionTab.allURLs(
++        isPrivate: isPrivate, inWindows: windowIds, controller: tabManager.sessionDataController
++      )
+       guard !urls.isEmpty else { continue }
+       tabManager.forgetDataForClosedTabs(
+         urls: urls,
+@@ -944,7 +959,8 @@ class TabManager: NSObject {
+   ) {
+     let openBaseDomains = Self.openBaseDomainsInAllWindows(
+       isPrivate: isPrivate,
+-      excludingWindows: windowIds
++      excludingWindows: windowIds,
++      controller: sessionDataController
+     )
+     var checkedBaseDomains: Set<String> = []
+     let urlsToShred = urls.compactMap(\.urlToShred).filter { url in
+@@ -987,7 +1003,9 @@ class TabManager: NSObject {
+   }
+ 
+   @MainActor private var tabManagersInOtherWindows: [TabManager] {
+-    Self.tabManagersInConnectedWindows.filter { $0 !== self }
++    Self.tabManagersInConnectedWindows.filter {
++      $0 !== self && $0.sessionDataController === sessionDataController
++    }
+   }
+ 
+   /// Closes the tabs whose URL matches `shouldClose` in this window.
+@@ -1038,7 +1056,10 @@ class TabManager: NSObject {
+     }
+     let dormantWindowIds = Self.dormantWindowIds
+     if !dormantWindowIds.isEmpty {
+-      SessionTab.deleteAll(isPrivate: isPrivate, inWindows: dormantWindowIds, where: shouldClose)
++      SessionTab.deleteAll(
++        isPrivate: isPrivate, inWindows: dormantWindowIds,
++        controller: sessionDataController, where: shouldClose
++      )
+     }
+   }
+ 
+@@ -1141,7 +1162,7 @@ class TabManager: NSObject {
      let baseDomains = Set(urls.compactMap { $0.baseDomain })
      guard !baseDomains.isEmpty else { return }
  
@@ -172,7 +367,131 @@ index 74619850..34b79d85 100644
      // Delete 1P data records
      await dataStore.deleteDataRecords(
        forDomains: baseDomains
-@@ -2024,6 +2024,12 @@ extension WKWebViewConfiguration {
+@@ -1240,10 +1261,10 @@ class TabManager: NSObject {
+     let wasInTabGroup = groupIDsByTabID[tab.id] != nil
+     removeFromTabGroup(tab)
+ 
+-    SessionTab.delete(tabId: tab.id)
++    SessionTab.delete(tabId: tab.id, controller: sessionDataController)
+     if wasInTabGroup {
+       // Deleting a persisted tab doesn't delete its group, a group is deleted with its last tab
+-      SessionTabGroup.deleteAllEmpty()
++      SessionTabGroup.deleteAllEmpty(controller: sessionDataController)
+     }
+ 
+     currentTabs = tabs(isPrivate: tab.isPrivate)
+@@ -1498,7 +1519,9 @@ class TabManager: NSObject {
+     if isRestoring { return }
+ 
+     guard let screenshot = tab.screenshot else { return }
+-    SessionTab.updateScreenshot(tabId: tab.id, screenshot: screenshot)
++    SessionTab.updateScreenshot(
++      tabId: tab.id, screenshot: screenshot, controller: sessionDataController
++    )
+   }
+ 
+   @MainActor fileprivate var restoreTabsInternal: (any TabState)? {
+@@ -1511,13 +1534,13 @@ class TabManager: NSObject {
+     {
+       // To avoid db problems, we first retrieve fresh tabs(on main thread context)
+       // then delete old tabs(background thread context)
+-      savedTabs = SessionTab.all(noOlderThan: autocloseTime)
++      savedTabs = SessionTab.all(noOlderThan: autocloseTime, controller: sessionDataController)
+       // Auto closed tabs never go through `removeTab`, so sites set to Shred when their last
+       // tab closes are left with no open tab here and get Shred by
+       // `forgetDataWithPendingShredOnStartup()` once restore completes.
+-      SessionTab.deleteAll(olderThan: autocloseTime)
++      SessionTab.deleteAll(olderThan: autocloseTime, controller: sessionDataController)
+     } else {
+-      savedTabs = SessionTab.all()
++      savedTabs = SessionTab.all(controller: sessionDataController)
+     }
+ 
+     savedTabs = savedTabs.filter({ $0.sessionWindow?.windowId == windowId })
+@@ -1556,7 +1579,7 @@ class TabManager: NSObject {
+           shouldShredDomain(tabURL, savedTab.isPrivate)
+         {
+           // Delete SessionTab to prevent restore next launch
+-          SessionTab.delete(tabId: savedTab.tabId)
++          SessionTab.delete(tabId: savedTab.tabId, controller: sessionDataController)
+           // Don't restore this tab, it will be Shred after setup
+           continue
+         }
+@@ -1616,7 +1639,7 @@ class TabManager: NSObject {
+   }
+ 
+   func restoreTab(_ tab: some TabState) {
+-    guard let sessionTab = SessionTab.from(tabId: tab.id) else {
++    guard let sessionTab = SessionTab.from(tabId: tab.id, controller: sessionDataController) else {
+       if let tabURL = tab.visibleURL {
+         let request =
+           InternalURL.isValid(url: tabURL)
+@@ -1774,7 +1797,8 @@ class TabManager: NSObject {
+       return nil
+     }
+ 
+-    guard var recentlyClosedURL = tab.visibleURL ?? SessionTab.from(tabId: tab.id)?.url,
++    guard var recentlyClosedURL = tab.visibleURL
++      ?? SessionTab.from(tabId: tab.id, controller: sessionDataController)?.url,
+       !recentlyClosedURL.isNewTabURL
+     else {
+       return nil
+@@ -1840,7 +1864,8 @@ extension TabManager {
+       groupId: group.id,
+       windowId: windowId,
+       title: title,
+-      tabIds: tabs.map(\.id)
++      tabIds: tabs.map(\.id),
++      controller: sessionDataController
+     )
+     delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
+     return group
+@@ -1852,7 +1877,7 @@ extension TabManager {
+     guard !tabs.isEmpty, tabGroups.contains(group) else { return }
+ 
+     assign(tabs, to: group)
+-    SessionTabGroup.add(tabIds: tabs.map(\.id), toGroup: group.id)
++    SessionTabGroup.add(tabIds: tabs.map(\.id), toGroup: group.id, controller: sessionDataController)
+     delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
+   }
+ 
+@@ -1864,7 +1889,7 @@ extension TabManager {
+     else { return }
+ 
+     tabGroups[index].title = title
+-    SessionTabGroup.rename(groupId: group.id, title: title)
++    SessionTabGroup.rename(groupId: group.id, title: title, controller: sessionDataController)
+     delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
+   }
+ 
+@@ -1877,7 +1902,7 @@ extension TabManager {
+     let tabID = UUID()
+     groupIDsByTabID[tabID] = group.id
+     let tab = addTab(afterTab: tabs(in: group).last, id: tabID, isPrivate: false)
+-    SessionTabGroup.add(tabIds: [tab.id], toGroup: group.id)
++    SessionTabGroup.add(tabIds: [tab.id], toGroup: group.id, controller: sessionDataController)
+     selectTab(tab)
+     delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
+     return tab
+@@ -1889,7 +1914,7 @@ extension TabManager {
+ 
+     groupIDsByTabID = groupIDsByTabID.filter { $0.value != group.id }
+     tabGroups.removeAll(where: { $0.id == group.id })
+-    SessionTabGroup.delete(groupId: group.id)
++    SessionTabGroup.delete(groupId: group.id, controller: sessionDataController)
+     delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
+   }
+ 
+@@ -1922,7 +1947,7 @@ extension TabManager {
+     }
+     tabGroups = restoredGroups.sorted(by: { $0.index < $1.index }).map(\.group)
+     // Groups whose tabs were all discarded (e.g. by auto close) shouldn't linger, in any window
+-    SessionTabGroup.deleteAllEmpty()
++    SessionTabGroup.deleteAllEmpty(controller: sessionDataController)
+   }
+ 
+   private func groupableTabs(from tabs: [any TabState]) -> [any TabState] {
+@@ -2024,6 +2049,12 @@ extension WKWebViewConfiguration {
  }
  
  extension WKWebsiteDataStore {
@@ -562,7 +881,7 @@ index 91c6f13c..553145f3 100644
              fromRemoteContextSave: changes,
              into: contextsToUpdate
 diff --git a/ios/brave-ios/Sources/Data/models/DataController.swift b/ios/brave-ios/Sources/Data/models/DataController.swift
-index db9acee8..9113a82e 100644
+index db9acee8..cb5d66de 100644
 --- a/ios/brave-ios/Sources/Data/models/DataController.swift
 +++ b/ios/brave-ios/Sources/Data/models/DataController.swift
 @@ -20,8 +20,10 @@ public enum WriteContext {
@@ -684,7 +1003,18 @@ index db9acee8..9113a82e 100644
      }
    }
  
-@@ -188,8 +203,9 @@ public class DataController {
+@@ -147,6 +162,10 @@ public class DataController {
+     return DataController.shared.container.viewContext
+   }
+ 
++  var boundViewContext: NSManagedObjectContext {
++    container.viewContext
++  }
++
+   // Context object also allows us access to all persistent container data if needed.
+   static var viewContext: NSManagedObjectContext {
+     return DataController.shared.container.viewContext
+@@ -188,8 +207,9 @@ public class DataController {
      container.viewContext.automaticallyMergesChangesFromParent = true
    }
  
@@ -696,7 +1026,7 @@ index db9acee8..9113a82e 100644
      // In theory, the merge policy should not matter
      // since all operations happen on a synchronized operation queue.
      // But in case of any bugs it's better to have one, so the app won't crash for users.
-@@ -197,9 +213,16 @@ public class DataController {
+@@ -197,9 +217,16 @@ public class DataController {
      return backgroundContext
    }
  
@@ -716,6 +1046,319 @@ index db9acee8..9113a82e 100644
 +    return DataController.sharedInMemory.makeBackgroundContext()
    }
  }
+diff --git a/ios/brave-ios/Sources/Data/models/SessionTab.swift b/ios/brave-ios/Sources/Data/models/SessionTab.swift
+index 4a8707c0..8948bf91 100644
+--- a/ios/brave-ios/Sources/Data/models/SessionTab.swift
++++ b/ios/brave-ios/Sources/Data/models/SessionTab.swift
+@@ -104,16 +104,23 @@ extension SessionTab {
+   }
+ 
+   /// Returns the tab with the specificed tabId
+-  public static func from(tabId: UUID) -> SessionTab? {
+-    return Self.from(tabId: tabId, in: DataController.viewContext)
++  public static func from(tabId: UUID, controller: DataController = .shared) -> SessionTab? {
++    return Self.from(tabId: tabId, in: controller.boundViewContext)
+   }
+ 
+   public static func all() -> [SessionTab] {
++    all(controller: .shared)
++  }
++
++  public static func all(controller: DataController) -> [SessionTab] {
+     let sortDescriptors = [NSSortDescriptor(key: #keyPath(SessionTab.index), ascending: true)]
+-    return all(sortDescriptors: sortDescriptors) ?? []
++    return all(sortDescriptors: sortDescriptors, context: controller.boundViewContext) ?? []
+   }
+ 
+-  public static func all(noOlderThan timeInterval: TimeInterval) -> [SessionTab] {
++  public static func all(
++    noOlderThan timeInterval: TimeInterval,
++    controller: DataController = .shared
++  ) -> [SessionTab] {
+     let lastUpdatedKeyPath = #keyPath(SessionTab.lastUpdated)
+     let date = Date().advanced(by: -timeInterval) as NSDate
+ 
+@@ -122,17 +129,24 @@ extension SessionTab {
+       format: "\(lastUpdatedKeyPath) = nil OR \(lastUpdatedKeyPath) > %@",
+       date
+     )
+-    return all(where: predicate, sortDescriptors: sortDescriptors) ?? []
++    return all(where: predicate, sortDescriptors: sortDescriptors, context: controller.boundViewContext) ?? []
+   }
+ 
+   /// Returns the URLs of the persisted tabs belonging to the given windows
+-  public static func allURLs(isPrivate: Bool, inWindows windowIds: [UUID]) -> [URL] {
+-    return all(where: predicate(isPrivate: isPrivate, inWindows: windowIds))?.compactMap { $0.url }
++  public static func allURLs(
++    isPrivate: Bool,
++    inWindows windowIds: [UUID],
++    controller: DataController = .shared
++  ) -> [URL] {
++    return all(
++      where: predicate(isPrivate: isPrivate, inWindows: windowIds),
++      context: controller.boundViewContext
++    )?.compactMap { $0.url }
+       ?? []
+   }
+ 
+-  public static func delete(tabId: UUID) {
+-    DataController.perform { context in
++  public static func delete(tabId: UUID, controller: DataController = .shared) {
++    controller.perform { context in
+       guard let sessionTab = SessionTab.from(tabId: tabId, in: context) else {
+         return
+       }
+@@ -142,18 +156,27 @@ extension SessionTab {
+   }
+ 
+   public static func deleteAll() {
+-    deleteAll(context: .new(inMemory: false))
++    deleteAll(controller: .shared)
++  }
++
++  public static func deleteAll(controller: DataController) {
++    controller.perform { context in
++      deleteAll(context: .existing(context))
++    }
+   }
+ 
+-  public static func deleteAll(tabIds: [UUID]) {
++  public static func deleteAll(tabIds: [UUID], controller: DataController = .shared) {
+     let predicate = NSPredicate(format: "\(#keyPath(SessionTab.tabId)) IN %@", tabIds)
+-    deleteAll(predicate: predicate, context: .new(inMemory: false))
++    controller.perform { context in
++      deleteAll(predicate: predicate, context: .existing(context))
++    }
+   }
+ 
+   /// Deletes the persisted tabs belonging to the given windows whose URL matches `shouldDelete`
+   public static func deleteAll(
+     isPrivate: Bool,
+     inWindows windowIds: [UUID],
++    controller: DataController = .shared,
+     where shouldDelete: (URL) -> Bool
+   ) {
+     let tabIdKeyPath = #keyPath(SessionTab.tabId)
+@@ -162,29 +185,34 @@ extension SessionTab {
+     request.resultType = .dictionaryResultType
+     request.propertiesToFetch = [tabIdKeyPath, urlKeyPath]
+     request.predicate = predicate(isPrivate: isPrivate, inWindows: windowIds)
+-    let results = (try? DataController.viewContext.fetch(request)) ?? []
++    let results = (try? controller.boundViewContext.fetch(request)) ?? []
+     let tabIds = results.compactMap { result -> UUID? in
+       guard let url = result[urlKeyPath] as? URL, shouldDelete(url) else { return nil }
+       return result[tabIdKeyPath] as? UUID
+     }
+     guard !tabIds.isEmpty else { return }
+-    deleteAll(tabIds: tabIds)
++    deleteAll(tabIds: tabIds, controller: controller)
+   }
+ 
+-  public static func deleteAll(olderThan timeInterval: TimeInterval) {
++  public static func deleteAll(
++    olderThan timeInterval: TimeInterval,
++    controller: DataController = .shared
++  ) {
+     let lastUpdatedKeyPath = #keyPath(SessionTab.lastUpdated)
+     let date = Date().advanced(by: -timeInterval) as NSDate
+     let predicate = NSPredicate(
+       format: "\(lastUpdatedKeyPath) != nil AND \(lastUpdatedKeyPath) < %@",
+       date
+     )
+-    self.deleteAll(predicate: predicate)
++    controller.perform { context in
++      self.deleteAll(predicate: predicate, context: .existing(context))
++    }
+   }
+ 
+   /// Marks the specified tab as selected
+   /// Since only one tab can be active at a time, all other tabs are marked as deselected
+-  public static func setSelected(tabId: UUID) {
+-    DataController.perform { context in
++  public static func setSelected(tabId: UUID, controller: DataController = .shared) {
++    controller.perform { context in
+       guard let tab = Self.from(tabId: tabId, in: context) else { return }
+ 
+       let predicate = NSPredicate(format: "isSelected == true")
+@@ -196,14 +224,20 @@ extension SessionTab {
+     }
+   }
+ 
+-  public static func touch(tabId: UUID) {
+-    DataController.perform { context in
++  public static func touch(tabId: UUID, controller: DataController = .shared) {
++    controller.perform { context in
+       Self.from(tabId: tabId, in: context)?.lastUpdated = .now
+     }
+   }
+ 
+-  public static func update(tabId: UUID, interactionState: Data, title: String, url: URL) {
+-    DataController.perform { context in
++  public static func update(
++    tabId: UUID,
++    interactionState: Data,
++    title: String,
++    url: URL,
++    controller: DataController = .shared
++  ) {
++    controller.perform { context in
+       guard let sessionTab = Self.from(tabId: tabId, in: context) else {
+         Logger.module.error("Error: SessionTab.update missing managed object")
+         return
+@@ -215,15 +249,19 @@ extension SessionTab {
+     }
+   }
+ 
+-  public static func updateScreenshot(tabId: UUID, screenshot: UIImage?) {
+-    DataController.perform { context in
++  public static func updateScreenshot(
++    tabId: UUID,
++    screenshot: UIImage?,
++    controller: DataController = .shared
++  ) {
++    controller.perform { context in
+       guard let sessionTab = Self.from(tabId: tabId, in: context) else { return }
+       sessionTab.screenshot = screenshot
+     }
+   }
+ 
+-  public static func saveTabOrder(tabIds: [UUID]) {
+-    DataController.perform { context in
++  public static func saveTabOrder(tabIds: [UUID], controller: DataController = .shared) {
++    controller.perform { context in
+       for (index, tabId) in tabIds.enumerated() {
+         guard let tab = Self.from(tabId: tabId, in: context) else {
+           Logger.module.error("Error: SessionTab.updateScreenshot missing managed object")
+@@ -236,11 +274,10 @@ extension SessionTab {
+ 
+   public static func updateAll(
+     synchronously: Bool,
+-    tabs: [(tabId: UUID, interactionState: Data, title: String, url: URL)]
++    tabs: [(tabId: UUID, interactionState: Data, title: String, url: URL)],
++    controller: DataController = .shared
+   ) {
+-    DataController.perform(
+-      context: synchronously ? .existing(DataController.viewContext) : .new(inMemory: false)
+-    ) { context in
++    let update: (NSManagedObjectContext) -> Void = { context in
+       for tab in tabs {
+         guard let sessionTab = Self.from(tabId: tab.tabId, in: context) else {
+           Logger.module.error("Error: SessionTab.updateAll missing managed object")
+@@ -254,6 +291,11 @@ extension SessionTab {
+         try? context.save()
+       }
+     }
++    if synchronously {
++      update(controller.boundViewContext)
++    } else {
++      controller.perform(task: update)
++    }
+   }
+ 
+   public static func purgeSessionData() {
+@@ -275,9 +317,10 @@ extension SessionTab {
+     tabId: UUID,
+     title: String,
+     tabURL: URL,
+-    isPrivate: Bool
++    isPrivate: Bool,
++    controller: DataController = .shared
+   ) {
+-    DataController.perform { context in
++    controller.perform { context in
+       guard !SessionTab.exists(tabId: tabId, in: context),
+         let window = SessionWindow.from(windowId: windowId, in: context)
+       else { return }
+diff --git a/ios/brave-ios/Sources/Data/models/SessionTabGroup.swift b/ios/brave-ios/Sources/Data/models/SessionTabGroup.swift
+index 3c505ec6..ac19bd74 100644
+--- a/ios/brave-ios/Sources/Data/models/SessionTabGroup.swift
++++ b/ios/brave-ios/Sources/Data/models/SessionTabGroup.swift
+@@ -63,16 +63,29 @@ public final class SessionTabGroup: NSManagedObject, CRUD {
+ 
+ extension SessionTabGroup {
+   /// Returns the groups belonging to the given window, in display order
+-  public static func all(windowId: UUID) -> [SessionTabGroup] {
++  public static func all(
++    windowId: UUID,
++    controller: DataController = .shared
++  ) -> [SessionTabGroup] {
+     let sortDescriptors = [NSSortDescriptor(key: #keyPath(SessionTabGroup.index), ascending: true)]
+-    return all(where: predicate(windowId: windowId), sortDescriptors: sortDescriptors) ?? []
++    return all(
++      where: predicate(windowId: windowId),
++      sortDescriptors: sortDescriptors,
++      context: controller.boundViewContext
++    ) ?? []
+   }
+ 
+   /// Creates a group in the given window containing the given tabs. Tabs that are already in
+   /// another group are moved, and any group left empty by that is deleted. Nothing is created if
+   /// the window doesn't exist, or if a group with the same `groupId` already does.
+-  public static func create(groupId: UUID, windowId: UUID, title: String, tabIds: [UUID]) {
+-    DataController.perform { context in
++  public static func create(
++    groupId: UUID,
++    windowId: UUID,
++    title: String,
++    tabIds: [UUID],
++    controller: DataController = .shared
++  ) {
++    controller.perform { context in
+       guard let window = SessionWindow.from(windowId: windowId, in: context),
+         from(groupId: groupId, in: context) == nil
+       else { return }
+@@ -93,8 +106,12 @@ extension SessionTabGroup {
+   }
+ 
+   /// Moves the given tabs into an existing group. Any group left empty by the move is deleted.
+-  public static func add(tabIds: [UUID], toGroup groupId: UUID) {
+-    DataController.perform { context in
++  public static func add(
++    tabIds: [UUID],
++    toGroup groupId: UUID,
++    controller: DataController = .shared
++  ) {
++    controller.perform { context in
+       guard let group = from(groupId: groupId, in: context),
+         let windowId = group.sessionWindow?.windowId
+       else { return }
+@@ -103,8 +120,8 @@ extension SessionTabGroup {
+   }
+ 
+   /// Removes the group while keeping its tabs
+-  public static func delete(groupId: UUID) {
+-    DataController.perform { context in
++  public static func delete(groupId: UUID, controller: DataController = .shared) {
++    controller.perform { context in
+       guard let group = from(groupId: groupId, in: context) else { return }
+       group.sessionTabs?.forEach { $0.sessionTabGroup = nil }
+       context.delete(group)
+@@ -112,8 +129,12 @@ extension SessionTabGroup {
+   }
+ 
+   /// Changes the title of the group
+-  public static func rename(groupId: UUID, title: String) {
+-    DataController.perform { context in
++  public static func rename(
++    groupId: UUID,
++    title: String,
++    controller: DataController = .shared
++  ) {
++    controller.perform { context in
+       from(groupId: groupId, in: context)?.title = title
+     }
+   }
+@@ -121,8 +142,8 @@ extension SessionTabGroup {
+   /// Deletes groups, in every window, that no longer contain any tabs. A group can't outlive its
+   /// last tab, but deleting a `SessionTab` doesn't remove its group as the relationship's delete
+   /// rule only nullifies it, so this is meant to be called once tabs have been deleted.
+-  public static func deleteAllEmpty() {
+-    DataController.perform { context in
++  public static func deleteAllEmpty(controller: DataController = .shared) {
++    controller.perform { context in
+       let predicate = NSPredicate(format: "\(#keyPath(SessionTabGroup.sessionTabs)).@count == 0")
+       all(where: predicate, context: context)?.forEach {
+         context.delete($0)
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
 index 3a3f2623..7da77ddb 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift

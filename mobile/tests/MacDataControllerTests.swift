@@ -19,8 +19,10 @@ func makeProfileTestModel() -> NSManagedObjectModel {
   entity.name = "ProfileTestRecord"
   entity.managedObjectClassName = NSStringFromClass(ProfileTestRecord.self)
   entity.properties = [attribute]
-  let model = NSManagedObjectModel()
-  model.entities = [entity]
+  let model = NSManagedObjectModel(
+    contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])
+  )!
+  model.entities.append(entity)
   return model
 }
 
@@ -47,6 +49,7 @@ private final class ResultBox: @unchecked Sendable {
 
 @main
 struct MacDataControllerTests {
+  @MainActor
   static func main() async {
     let first = InMemoryDataController()
     let second = InMemoryDataController()
@@ -130,6 +133,39 @@ struct MacDataControllerTests {
     viewB.performAndWait {
       precondition(!recordB.isDeleted && recordB.value == "B", "A batch deletion affected another profile")
     }
+
+    let sessionA = InMemoryDataController()
+    let sessionB = InMemoryDataController()
+    let windowID = UUID()
+    let tabID = UUID()
+    for (controller, title) in [(sessionA, "A"), (sessionB, "B")] {
+      DataController.shared = controller
+      SessionWindow.createWindow(isSelected: true, uuid: windowID)
+      SessionTab.createIfNeeded(
+        windowId: windowID, tabId: tabID, title: title,
+        tabURL: URL(string: "https://example.com")!, isPrivate: false,
+        controller: controller
+      )
+      await controller.flushPendingWrites()
+    }
+    DataController.shared = sessionB
+    SessionTab.update(
+      tabId: tabID, interactionState: Data([7, 8]), title: "Changed A",
+      url: URL(string: "https://a.example")!, controller: sessionA
+    )
+    let groupID = UUID()
+    SessionTabGroup.create(
+      groupId: groupID, windowId: windowID, title: "A group", tabIds: [tabID],
+      controller: sessionA
+    )
+    await sessionA.flushPendingWrites()
+    let tabA = SessionTab.from(tabId: tabID, controller: sessionA)!
+    let tabB = SessionTab.from(tabId: tabID, controller: sessionB)!
+    precondition(tabA.title == "Changed A" && tabA.interactionState == Data([7, 8]))
+    precondition(tabB.title == "B" && tabB.interactionState.isEmpty)
+    precondition(SessionTabGroup.all(windowId: windowID, controller: sessionA).count == 1)
+    precondition(SessionTabGroup.all(windowId: windowID, controller: sessionB).isEmpty)
+    print("Tab sessions and groups remain attached to their originating profiles")
     print("Queued profile data operations stay bound to the original store")
   }
 }

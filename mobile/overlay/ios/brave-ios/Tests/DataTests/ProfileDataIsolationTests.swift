@@ -52,4 +52,46 @@ final class ProfileDataIsolationTests: XCTestCase {
     await controller.flushPendingWrites()
     await fulfillment(of: [workCompleted], timeout: 0)
   }
+
+  @MainActor
+  func testTabChangesStayWithTheirOwningProfile() async throws {
+    let original = DataController.shared
+    let first = InMemoryDataController()
+    let second = InMemoryDataController()
+    defer { DataController.shared = original }
+    let windowID = UUID()
+    let tabID = UUID()
+
+    for (controller, title) in [(first, "First"), (second, "Second")] {
+      DataController.shared = controller
+      SessionWindow.createWindow(isSelected: true, uuid: windowID)
+      SessionTab.createIfNeeded(
+        windowId: windowID, tabId: tabID, title: title,
+        tabURL: URL(string: "https://example.com")!, isPrivate: false,
+        controller: controller
+      )
+      await controller.flushPendingWrites()
+    }
+
+    DataController.shared = second
+    SessionTab.update(
+      tabId: tabID, interactionState: Data([1, 2, 3]), title: "Updated first",
+      url: URL(string: "https://first.example")!, controller: first
+    )
+    let groupID = UUID()
+    SessionTabGroup.create(
+      groupId: groupID, windowId: windowID, title: "First group", tabIds: [tabID],
+      controller: first
+    )
+    await first.flushPendingWrites()
+
+    let firstTab = try XCTUnwrap(SessionTab.from(tabId: tabID, controller: first))
+    let secondTab = try XCTUnwrap(SessionTab.from(tabId: tabID, controller: second))
+    XCTAssertEqual(firstTab.title, "Updated first")
+    XCTAssertEqual(firstTab.interactionState, Data([1, 2, 3]))
+    XCTAssertEqual(secondTab.title, "Second")
+    XCTAssertTrue(secondTab.interactionState.isEmpty)
+    XCTAssertEqual(SessionTabGroup.all(windowId: windowID, controller: first).count, 1)
+    XCTAssertTrue(SessionTabGroup.all(windowId: windowID, controller: second).isEmpty)
+  }
 }
