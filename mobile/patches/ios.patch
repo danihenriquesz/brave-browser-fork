@@ -521,7 +521,7 @@ index a92f2f99..cd65ea03 100644
          tabDelegate: self,
          downloadDelegate: nil
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift
-index 80f72b86..90ccd82b 100644
+index 80f72b86..ab634337 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift
 @@ -5,6 +5,7 @@
@@ -532,7 +532,7 @@ index 80f72b86..90ccd82b 100644
  
  extension QuickSearchItem {
    /// Whether the Brave Search verticals are part of the catalog. They ship to new installs only.
-@@ -86,48 +87,59 @@ extension Array where Element == QuickSearchItem {
+@@ -86,48 +87,62 @@ extension Array where Element == QuickSearchItem {
  
  extension QuickSearchItemID {
    var isQuickSearchEnabled: Bool {
@@ -581,10 +581,10 @@ index 80f72b86..90ccd82b 100644
 -    if let order = Preferences.Search.quickSearchOrder.value {
 -      Preferences.Search.quickSearchOrder.value = order.map {
 +    if let order = try? Preferences.Search.quickSearchOrder.read(for: profile) {
-+      try? Preferences.Search.quickSearchOrder.write(order.map {
++      let updatedOrder = order.map {
          $0 == rawValue ? newID.rawValue : $0
--      }
-+      }, for: profile)
+       }
++      try? Preferences.Search.quickSearchOrder.write(updatedOrder, for: profile)
      }
  
 -    if !isQuickSearchEnabled {
@@ -607,12 +607,14 @@ index 80f72b86..90ccd82b 100644
 -    if let disabled = Preferences.Search.quickSearchDisabled.value {
 -      Preferences.Search.quickSearchDisabled.value = disabled.filter { $0 != rawValue }
 +    if let disabled = try? Preferences.Search.quickSearchDisabled.read(for: profile) {
-+      try? Preferences.Search.quickSearchDisabled.write(disabled.filter { $0 != rawValue }, for: profile)
++      try? Preferences.Search.quickSearchDisabled.write(
++        disabled.filter { $0 != rawValue }, for: profile
++      )
      }
    }
  }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
-index 1d6284a1..db4fcf43 100644
+index 1d6284a1..83d2925c 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
 @@ -55,15 +55,28 @@ enum DefaultEngineType: String {
@@ -654,7 +656,7 @@ index 1d6284a1..db4fcf43 100644
          != InitialSearchEngines.SearchEngineID.yahoojp.rawValue
      else { return }
      // Move Yahoo! JP to the second position (after the DSE)
-@@ -124,9 +137,9 @@ public class SearchEngines {
+@@ -124,9 +137,11 @@ public class SearchEngines {
        initialSearchEngines.yahooJapanEnabledRegions.contains(region),
        let dseStandard = defaultEngine(forType: .standard),
        dseStandard.engineID == InitialSearchEngines.SearchEngineID.google.rawValue,
@@ -662,11 +664,13 @@ index 1d6284a1..db4fcf43 100644
 +      preference(Preferences.Search.userPickedDSEName) == nil
      else { return }
 -    DefaultEngineType.standard.option.value = InitialSearchEngines.SearchEngineID.yahoojp.rawValue
-+    setPreference(DefaultEngineType.standard.option, InitialSearchEngines.SearchEngineID.yahoojp.rawValue)
++    setPreference(
++      DefaultEngineType.standard.option, InitialSearchEngines.SearchEngineID.yahoojp.rawValue
++    )
      // Make sure Yahoo! JAPAN is at the first position of the list
      if let oldIndex = orderedEngines.firstIndex(where: {
        $0.engineID == InitialSearchEngines.SearchEngineID.yahoojp.rawValue
-@@ -138,7 +151,7 @@ public class SearchEngines {
+@@ -138,7 +153,7 @@ public class SearchEngines {
  
    /// If no engine type is specified this method returns search engine for regular browsing.
    func defaultEngine(forType engineType: DefaultEngineType) -> OpenSearchEngine? {
@@ -675,7 +679,7 @@ index 1d6284a1..db4fcf43 100644
        let defaultEngine = orderedEngines.first(where: {
          $0.engineID == name || $0.shortName == name
        })
-@@ -146,7 +159,7 @@ public class SearchEngines {
+@@ -146,7 +161,7 @@ public class SearchEngines {
        return defaultEngine
      }
  
@@ -684,7 +688,7 @@ index 1d6284a1..db4fcf43 100644
  
      let defaultEngine = orderedEngines.first(where: {
        $0.engineID?.caseInsensitiveCompare(defaultEngineName) == .orderedSame
-@@ -159,10 +172,9 @@ public class SearchEngines {
+@@ -159,10 +174,11 @@ public class SearchEngines {
    /// For updating search engines use `updateDefaultEngine()` method.
    func setInitialDefaultEngine(_ engine: String) {
      // update engine
@@ -693,11 +697,13 @@ index 1d6284a1..db4fcf43 100644
      // set Brave Search as the DSE for private mode
 -    DefaultEngineType.privateMode.option.value =
 -      InitialSearchEngines.SearchEngineID.braveSearch.rawValue
-+    setPreference(DefaultEngineType.privateMode.option, InitialSearchEngines.SearchEngineID.braveSearch.rawValue)
++    setPreference(
++      DefaultEngineType.privateMode.option, InitialSearchEngines.SearchEngineID.braveSearch.rawValue
++    )
  
      let priorityEngine = initialSearchEngines.priorityEngine?.rawValue
      let defEngine = defaultEngine(forType: .standard)
-@@ -183,23 +195,23 @@ public class SearchEngines {
+@@ -183,23 +199,23 @@ public class SearchEngines {
    /// Updates selected default engine, order of remaining search engines remains intact.
    func updateDefaultEngine(_ engine: String, forType type: DefaultEngineType) {
      let originalEngine = defaultEngine(forType: type)
@@ -726,7 +732,7 @@ index 1d6284a1..db4fcf43 100644
          let firstEngine = orderedEngines.first
        {
          // So set the default engine for private mode to whatever the default was before we changed the standard
-@@ -230,33 +242,33 @@ public class SearchEngines {
+@@ -230,33 +246,33 @@ public class SearchEngines {
    /// for search settings; quick search keeps its own order in `quick-search.order`.
    var orderedEngines: [OpenSearchEngine] = [] {
      didSet {
@@ -771,7 +777,7 @@ index 1d6284a1..db4fcf43 100644
    }
  
    func deleteCustomEngine(_ engine: OpenSearchEngine) async throws {
-@@ -273,7 +285,7 @@ public class SearchEngines {
+@@ -273,7 +289,7 @@ public class SearchEngines {
      }
  
      orderedEngines = await getOrderedEngines()
@@ -780,7 +786,7 @@ index 1d6284a1..db4fcf43 100644
    }
  
    /// Adds an engine to the front of the search engines list.
-@@ -291,7 +303,7 @@ public class SearchEngines {
+@@ -291,7 +307,7 @@ public class SearchEngines {
        throw SearchEngineError.failedToSave
      }
  
@@ -789,7 +795,7 @@ index 1d6284a1..db4fcf43 100644
    }
  
    /// Edits an engine which was already in the list
-@@ -316,7 +328,7 @@ public class SearchEngines {
+@@ -316,7 +332,7 @@ public class SearchEngines {
        throw SearchEngineError.failedToSave
      }
      QuickSearchItemID(engine: engine).rekeyQuickSearchState(
@@ -798,7 +804,7 @@ index 1d6284a1..db4fcf43 100644
      )
    }
  
-@@ -325,6 +337,9 @@ public class SearchEngines {
+@@ -325,6 +341,9 @@ public class SearchEngines {
    }
  
    fileprivate func customEngineFilePath() -> String {
@@ -808,7 +814,7 @@ index 1d6284a1..db4fcf43 100644
      guard
        let profilePath = FileManager.default.containerURL(
          forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
-@@ -432,7 +447,7 @@ public class SearchEngines {
+@@ -432,7 +451,7 @@ public class SearchEngines {
    fileprivate func getOrderedEngines() async -> [OpenSearchEngine] {
      let selectedSearchEngines = [
        Preferences.Search.defaultEngineName, Preferences.Search.defaultPrivateEngineName,
@@ -817,7 +823,7 @@ index 1d6284a1..db4fcf43 100644
      let unorderedEngines =
        await SearchEngines.getUnorderedBundledEngines(
          for: selectedSearchEngines,
-@@ -441,7 +456,7 @@ public class SearchEngines {
+@@ -441,7 +460,7 @@ public class SearchEngines {
        ) + customEngines
  
      // might not work to change the default.
@@ -826,7 +832,7 @@ index 1d6284a1..db4fcf43 100644
        // We haven't persisted the engine order, so return whatever order we got from disk.
        return unorderedEngines
      }
-@@ -562,7 +577,7 @@ public class SearchEngines {
+@@ -562,7 +581,7 @@ public class SearchEngines {
    }
  
    func migrateQuickSearchIfNeeded(engines: [OpenSearchEngine]) {
@@ -835,7 +841,7 @@ index 1d6284a1..db4fcf43 100644
        !engines.isEmpty
      else { return }
  
-@@ -575,12 +590,15 @@ public class SearchEngines {
+@@ -575,12 +594,15 @@ public class SearchEngines {
        idsByShortName[engine.shortName] = QuickSearchItemID(engine: engine)
      }
  
@@ -1371,7 +1377,7 @@ index 74619850..68e18bd2 100644
      await deleteDataRecords(forDomains: Set([domain]))
    }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
-index a44ad9ae..2b49e94f 100644
+index a44ad9ae..74815787 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
 @@ -14,26 +14,43 @@ import os.log
@@ -1433,7 +1439,7 @@ index a44ad9ae..2b49e94f 100644
    }()
  
    /// Scripts that are web-packed and should be loaded after `baseScripts` but before `dynamicScripts`
-@@ -126,33 +143,34 @@ class UserScriptManager {
+@@ -126,33 +143,35 @@ class UserScriptManager {
      case braveLeoAIChat
      case braveTranslate
  
@@ -1455,7 +1461,8 @@ index a44ad9ae..2b49e94f 100644
            ? loadScript(named: "PlaylistSwizzlerScript") : nil
 -      case .deAmp: return Preferences.UserScript.deAmp.value ? DeAmpScriptHandler.userScript : nil
 +      case .deAmp:
-+        return Preferences.UserScript.deAmp.read(in: profileDefaults) ? DeAmpScriptHandler.userScript : nil
++        return Preferences.UserScript.deAmp.read(in: profileDefaults)
++          ? DeAmpScriptHandler.userScript : nil
        case .requestBlocking:
 -        return Preferences.UserScript.requestBlocking.value
 +        return Preferences.UserScript.requestBlocking.read(in: profileDefaults)
@@ -1478,26 +1485,29 @@ index a44ad9ae..2b49e94f 100644
            ? CardanoProviderScriptHandler.userScript : nil
        case .searchResultAd: return BraveSearchResultAdScriptHandler.userScript
  
-@@ -160,14 +178,14 @@ class UserScriptManager {
+@@ -160,14 +179,17 @@ class UserScriptManager {
        case .faviconFetcher: return FaviconScriptHandler.userScript
        case .nightMode: return DarkReaderScriptHandler.userScript
        case .playlist:
 -        return Preferences.UserScript.playlist.value ? PlaylistScriptHandler.userScript : nil
-+        return Preferences.UserScript.playlist.read(in: profileDefaults) ? PlaylistScriptHandler.userScript : nil
++        return Preferences.UserScript.playlist.read(in: profileDefaults)
++          ? PlaylistScriptHandler.userScript : nil
        case .youtubeQuality:
 -        return Preferences.UserScript.youtubeQuality.value
 +        return Preferences.UserScript.youtubeQuality.read(in: profileDefaults)
            ? YoutubeQualityScriptHandler.userScript : nil
        case .braveLeoAIChat:
 -        return Preferences.UserScript.leo.value ? BraveLeoScriptHandler.userScript : nil
-+        return Preferences.UserScript.leo.read(in: profileDefaults) ? BraveLeoScriptHandler.userScript : nil
++        return Preferences.UserScript.leo.read(in: profileDefaults)
++          ? BraveLeoScriptHandler.userScript : nil
        case .braveTranslate:
 -        return Preferences.UserScript.translate.value && FeatureList.kBraveTranslateEnabled.enabled
-+        return Preferences.UserScript.translate.read(in: profileDefaults) && FeatureList.kBraveTranslateEnabled.enabled
++        return Preferences.UserScript.translate.read(in: profileDefaults)
++          && FeatureList.kBraveTranslateEnabled.enabled
            ? BraveTranslateScriptHandler.userScript : nil
        }
      }
-@@ -283,7 +301,7 @@ class UserScriptManager {
+@@ -283,7 +305,7 @@ class UserScriptManager {
      tab: any TabState
    ) {
      if FeatureList.kUseProfileWebViewConfiguration.enabled
@@ -1506,7 +1516,7 @@ index a44ad9ae..2b49e94f 100644
      {
        return
      }
-@@ -339,7 +357,7 @@ class UserScriptManager {
+@@ -339,7 +361,7 @@ class UserScriptManager {
      customScripts: Set<UserScriptType>
    ) {
      if FeatureList.kUseProfileWebViewConfiguration.enabled
@@ -1515,7 +1525,7 @@ index a44ad9ae..2b49e94f 100644
      {
        return
      }
-@@ -397,7 +415,7 @@ class UserScriptManager {
+@@ -397,7 +419,7 @@ class UserScriptManager {
        // Inject SolanaWeb3Script.js
        if !tab.isPrivate,
          isSolProviderEnabled,
@@ -1524,7 +1534,7 @@ index a44ad9ae..2b49e94f 100644
            ? self.walletSolanaWeb3Script : nil
        {
          scriptController.addUserScript(solanaWeb3Script)
-@@ -418,7 +436,7 @@ class UserScriptManager {
+@@ -418,7 +440,7 @@ class UserScriptManager {
  
        if !tab.isPrivate,
          isSolProviderEnabled,

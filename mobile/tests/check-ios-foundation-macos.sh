@@ -60,10 +60,21 @@ core, scratch = map(Path, sys.argv[1:])
 source = (core / "ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift").read_text()
 start = source.index("extension QuickSearchItemID {")
 (scratch / "QuickSearchFixture.swift").write_text("import Foundation\nimport Shared\n" + source[start:])
+engines = (core / "ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift").read_text()
+start = engines.index("  private func preference<T:")
+end = engines.index("\n  public var isBraveSearchDefaultRegion", start)
+(scratch / "SearchPreferenceFixture.swift").write_text(
+    "import Foundation\nimport Shared\nfinal class SearchPreferenceFixture {\n"
+    + "  private let mobileProfile: MobileProfile\n"
+    + "  init(profile: MobileProfile) { mobileProfile = profile }\n"
+    + engines[start:end] + "\n"
+    + "  func setName(_ name: String) { setPreference(Preferences.Search.defaultEngineName, name) }\n"
+    + "  func name() -> String? { preference(Preferences.Search.defaultEngineName) }\n}\n"
+)
 PY
 swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   "$core/ios/brave-ios/Sources/Preferences/Preferences.swift" \
-  "$scratch/LoggingSupport.swift" "$scratch/QuickSearchFixture.swift" \
+  "$scratch/LoggingSupport.swift" "$scratch/QuickSearchFixture.swift" "$scratch/SearchPreferenceFixture.swift" \
   "$here/MacQuickSearchProfileTests.swift" -o "$scratch/profile-quick-search"
 DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-quick-search"
 

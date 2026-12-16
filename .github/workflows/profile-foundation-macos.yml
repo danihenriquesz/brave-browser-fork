@@ -37,6 +37,7 @@ jobs:
             /ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift \
             /ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift \
             /ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift \
+            /ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift \
             /ios/brave-ios/Sources/Data/models/DataController.swift \
             /ios/brave-ios/Sources/Data/models/InMemoryDataController.swift \
             /ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
@@ -55,6 +56,7 @@ jobs:
             --include=ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift \
             --include=ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift \
             --include=ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift \
+            --include=ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift \
             --include=ios/brave-ios/Sources/Data/models/DataController.swift \
             --include=ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTab.swift \

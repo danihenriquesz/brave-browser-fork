@@ -9,6 +9,7 @@ extension Preferences {
   enum Search {
     static let quickSearchOrder = Option<[String]?>(key: "test.quick-order", default: nil)
     static let quickSearchDisabled = Option<[String]?>(key: "test.quick-disabled", default: nil)
+    static let defaultEngineName = Option<String?>(key: "test.default-engine", default: nil)
   }
 }
 
@@ -46,6 +47,13 @@ struct MacQuickSearchProfileTests {
     renamed.removeQuickSearchState(profile: first)
     let cleanedOrder = try Preferences.Search.quickSearchOrder.read(for: first)
     precondition(cleanedOrder == ["beta"] && renamed.isQuickSearchEnabled(for: first))
+
+    let firstSearch = SearchPreferenceFixture(profile: first)
+    let secondSearch = SearchPreferenceFixture(profile: second)
+    firstSearch.setName("First engine")
+    secondSearch.setName("Second engine")
+    precondition(firstSearch.name() == "First engine")
+    precondition(secondSearch.name() == "Second engine")
     print("Quick-search changes remain attached to their originating profile")
   }
 }
