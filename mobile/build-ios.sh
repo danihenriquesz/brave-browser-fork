@@ -27,8 +27,6 @@ service_key_aichat=dummy
 service_key_search=dummy
 service_key_stt=dummy
 gn_args_brave_ios_developer_options_code=dummy
-# iOS framework links do not produce this optional copy of the binary.
-gn_args_save_unstripped_output=false
 BRAVE_CONFIG
 fi
 cd "$root/src/brave"
@@ -37,12 +35,19 @@ pnpm run init --target_os=ios --no-history
 df -h .
 # The bundled Node binary defaults to a 2 GiB heap, which is too small for the
 # wallet Webpack build. Set the limit in the GN action so Siso always sees it.
-python3 - "$root/src/brave/build/node_action.gni" <<'PY'
+python3 - "$root/src/brave/build/node_action.gni" \
+  "$root/src/build/toolchain/apple/toolchain.gni" \
+  "$root/src/brave/build/commands/lib/build.ts" <<'PY'
 from pathlib import Path
 import sys
 
-path = Path(sys.argv[1])
-source = path.read_text()
+def replace_once(path, before, after, description):
+    source = path.read_text()
+    if source.count(before) != 1:
+        raise SystemExit(f"Could not safely configure {description}: {path}")
+    path.write_text(source.replace(before, after))
+
+node_action, toolchain, build_script = map(Path, sys.argv[1:])
 before = '''    response_file_contents = [
       rebase_path(node_bin, root_build_dir),
       rebase_path(_node_script, root_build_dir),'''
@@ -50,10 +55,31 @@ after = '''    response_file_contents = [
       rebase_path(node_bin, root_build_dir),
       "--max-old-space-size=4096",
       rebase_path(_node_script, root_build_dir),'''
-if source.count(before) != 1:
-    raise SystemExit("Could not safely configure Node build memory")
-path.write_text(source.replace(before, after))
+replace_once(node_action, before, after, "Node build memory")
+
+# The iOS linker does not emit the optional unstripped copy. Keep the normal
+# stripped output and prevent only the iOS toolchain from declaring the copy.
+replace_once(
+    toolchain,
+    "    _save_unstripped_output = save_unstripped_output\n",
+    "    _save_unstripped_output = save_unstripped_output && toolchain_args.current_os != \"ios\"\n",
+    "iOS linker outputs",
+)
+
+# Check the generated link rule before starting the expensive compilation.
+replace_once(
+    build_script,
+    "    await util.buildTargets()\n",
+    '''    const preflightScript = process.env.BRAVE_IOS_GN_PREFLIGHT
+    if (!preflightScript) throw new Error('Missing iOS GN preflight script')
+    const { execFileSync } = await import('node:child_process')
+    execFileSync('python3', [preflightScript, config.outputDir], { stdio: 'inherit' })
+    await util.buildTargets()
+''',
+    "iOS link preflight",
+)
 PY
+export BRAVE_IOS_GN_PREFLIGHT="$mobile/verify-ios-gn.py"
 # Run the official pre-action explicitly and stream each Node subprocess so CI
 # shows build progress while preserving its failure status.
 python3 - ios/brave-ios/scripts/scheme_preaction.py --platform_name iphoneos --configuration Release <<'PY'
