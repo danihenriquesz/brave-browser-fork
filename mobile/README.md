@@ -31,6 +31,8 @@ Segue os [pré-requisitos do Brave para iOS](https://github.com/brave/brave-brow
 mobile/build-ios.sh "$HOME/build-brave-ios"
 ```
 
+A compilação independente usa valores de teste para as chaves dos serviços do Brave. A sincronização, a tradução, o Leo e outras funcionalidades que dependam dessas chaves podem não funcionar. Para usar credenciais próprias, define `BRAVE_IOS_BUILD_ENV_FILE` com o caminho de um ficheiro de configuração `.env` antes de executar o comando.
+
 O resultado esperado é `Brave-Profiles.ipa` para dispositivos arm64. O identificador `io.github.danihenriquesz.brave.browser` distingue esta app do Brave oficial, cujos dados locais ficam separados. O IPA é preparado sem assinatura. É preciso assiná-lo para instalar num dispositivo. Funcionalidades que exigem permissões específicas da Apple podem depender da assinatura utilizada.
 
 Em **Actions → Build Brave Profiles for iOS**, uma execução manual a partir de `master` tenta compilar e publicar a versão definida em [release-version](release-version). A alteração dessa versão em `master` também inicia o processo. A publicação exige um arquivo de dispositivo válido com o código dos perfis e os recursos de português e inglês. O único ficheiro anexado pela automatização é o IPA. O GitHub disponibiliza automaticamente ligações para o código-fonte.
