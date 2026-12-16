@@ -27,6 +27,8 @@ jobs:
             mobile/overlay/android/java/org/chromium/base/BraveProfileCatalog.java \
             mobile/tests/ProfileTests.java
           java -ea -cp "$RUNNER_TEMP/classes" ProfileTests
+      - name: Test release validation
+        run: python3 mobile/tests/test_ipa.py
       - name: Check both overlays against the pinned source
         run: |
           git clone --depth 1 --filter=blob:none --no-checkout --branch v1.103.44 \

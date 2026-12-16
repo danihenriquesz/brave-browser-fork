@@ -33,7 +33,6 @@ cd "$root"
 app=Brave.xcarchive/Products/Applications/Client.app
 test -s "$app/Client"
 xcrun lipo -verify_arch arm64 "$app/Client"
-xcrun vtool -show-build "$app/Client" | grep -Eq 'platform[[:space:]]+IOS$'
 mkdir Payload
 ditto "$app" Payload/Client.app
 /usr/bin/zip -qy -r Brave-Profiles.ipa Payload

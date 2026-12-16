@@ -53,6 +53,7 @@ public final class BraveMobileProfiles {
     public static void initialize(Context base) {
         try (StrictModeContext ignored = StrictModeContext.allowDiskWrites()) {
             sRunning = load(base, "Personal").selected();
+            sRoot = null;
             if (sRunning.isEmpty()) return;
             sRoot = root(base, sRunning);
             String defaults = base.getPackageName() + "_preferences";
@@ -90,7 +91,7 @@ public final class BraveMobileProfiles {
     }
 
     public static String preferencesName(Context context, String name) {
-        if (sRunning.isEmpty() || !name.equals(context.getPackageName() + "_preferences")) {
+        if (sRunning.isEmpty() || !(context.getPackageName() + "_preferences").equals(name)) {
             return name;
         }
         return "brave_profile_" + sRunning;

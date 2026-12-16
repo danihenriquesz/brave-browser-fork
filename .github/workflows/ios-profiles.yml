@@ -16,6 +16,8 @@ jobs:
     if: github.ref == 'refs/heads/master' && github.repository == 'danihenriquesz/brave-browser-fork'
     runs-on: ${{ vars.BRAVE_IOS_RUNNER || 'xcode-27' }}
     timeout-minutes: 360
+    outputs:
+      artifact_id: ${{ steps.ipa.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -26,6 +28,7 @@ jobs:
             sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
           fi
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
           df -h .
           swiftc mobile/overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift \
             mobile/tests/ProfileTests.swift -o "$RUNNER_TEMP/test-profiles"
@@ -35,10 +38,13 @@ jobs:
           node-version: '26.13.1'
           package-manager-cache: false
       - name: Install Brave build tools
-        run: npm install --global pnpm@11.28.11
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/brave-pnpm" pnpm@11.28.11
+          echo "$RUNNER_TEMP/brave-pnpm/bin" >> "$GITHUB_PATH"
       - name: Compile BraveCore and archive the iOS app
         run: mobile/build-ios.sh "$RUNNER_TEMP/brave-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
       - uses: actions/upload-artifact@v4
+        id: ipa
         with:
           name: brave-ipa
           path: ${{ runner.temp }}/brave-${{ github.run_id }}-${{ github.run_attempt }}/Brave-Profiles.ipa
@@ -60,7 +66,8 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v5
         with:
-          name: brave-ipa
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          merge-multiple: true
           path: output
       - name: Publish only the validated IPA
         env:
@@ -68,8 +75,9 @@ jobs:
         run: |
           set -euo pipefail
           ipa=output/Brave-Profiles.ipa
+          python3 mobile/tests/test_ipa.py
           python3 mobile/verify-ipa.py "$ipa"
-          tag="$(cat mobile/release-version)"
+          tag="v$(cat mobile/release-version)"
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-profiles\.[0-9]+$ ]]
           gh release create "$tag" "$ipa" --draft --target "$GITHUB_SHA" \
             --title "Brave Profiles · $tag" \
