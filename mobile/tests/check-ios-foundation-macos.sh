@@ -128,8 +128,16 @@ public enum FeatureList {
   public static let kUseProfileWebViewConfiguration = FeatureFlag()
 }
 SWIFT
+cat > "$scratch/BraveSharedSupport.swift" <<'SWIFT'
+import Foundation
+public extension URL {
+  var baseDomain: String? { host }
+}
+SWIFT
 swiftc -emit-module -emit-library -module-name BraveCore "$scratch/BraveCoreSupport.swift" \
   -emit-module-path "$scratch/BraveCore.swiftmodule" -o "$scratch/libBraveCore.dylib"
+swiftc -emit-module -emit-library -module-name BraveShared "$scratch/BraveSharedSupport.swift" \
+  -emit-module-path "$scratch/BraveShared.swiftmodule" -o "$scratch/libBraveShared.dylib"
 python3 - "$core" "$scratch" <<'PY'
 from pathlib import Path
 import sys
@@ -200,10 +208,11 @@ PY
 xcrun momc "$core/ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel" \
   "$scratch/Model.mom"
 
-swiftc -parse-as-library -module-name Data -I "$scratch" -L "$scratch" -lShared \
+swiftc -parse-as-library -module-name Data -I "$scratch" -L "$scratch" -lShared -lBraveShared \
   "$scratch/DataController.swift" "$scratch/InMemoryDataController.swift" \
   "$core/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift" \
   "$scratch/SessionTab.swift" "$scratch/SessionTabGroup.swift" "$scratch/SessionWindow.swift" \
+  "$core/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift" \
   "$scratch/ImageSupport.swift" \
   "$scratch/LoggingSupport.swift" "$here/MacDataControllerTests.swift" \
   -o "$scratch/profile-data"

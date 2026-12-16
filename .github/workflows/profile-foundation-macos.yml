@@ -41,6 +41,7 @@ jobs:
             /ios/brave-ios/Sources/Data/models/SessionTab.swift \
             /ios/brave-ios/Sources/Data/models/SessionTabGroup.swift \
             /ios/brave-ios/Sources/Data/models/SessionWindow.swift \
+            /ios/brave-ios/Sources/Data/models/RecentlyClosed.swift \
             /ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel/contents \
             /ios/brave-ios/Sources/BraveWallet/Keychain.swift \
             /ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift \
@@ -55,6 +56,7 @@ jobs:
             --include=ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTab.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTabGroup.swift \
+            --include=ios/brave-ios/Sources/Data/models/RecentlyClosed.swift \
             --include=ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift \
             --include=ios/brave-ios/Sources/Preferences/Preferences.swift \
             "$GITHUB_WORKSPACE/mobile/patches/ios.patch"

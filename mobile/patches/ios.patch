@@ -546,7 +546,7 @@ index 1d6284a1..bce6b763 100644
        let profilePath = FileManager.default.containerURL(
          forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-index 74619850..c399345b 100644
+index 74619850..68e18bd2 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 @@ -98,6 +98,9 @@ class TabManager: NSObject {
@@ -732,6 +732,15 @@ index 74619850..c399345b 100644
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypesIncludingPrivate()
        )
        for record in dataRecords {
+@@ -861,7 +866,7 @@ class TabManager: NSObject {
+           }
+         }
+         // Similar to history above for Recently Closed tabs
+-        for tab in RecentlyClosed.all() {
++        for tab in RecentlyClosed.all(controller: sessionDataController) {
+           if let url = URL(string: tab.url), shouldShred(url, considerAllShieldsOption: false) {
+             urlsToShred.insert(url)
+           }
 @@ -906,7 +911,8 @@ class TabManager: NSObject {
        // Ensure that no other tabs are open for this domain
        let openBaseDomains = Self.openBaseDomainsInAllWindows(
@@ -804,6 +813,15 @@ index 74619850..c399345b 100644
      // Delete 1P data records
      await dataStore.deleteDataRecords(
        forDomains: baseDomains
+@@ -1180,7 +1193,7 @@ class TabManager: NSObject {
+     }
+ 
+     if Preferences.Shields.shredHistoryItems.value {
+-      RecentlyClosed.remove(baseDomains: baseDomains)
++      RecentlyClosed.remove(baseDomains: baseDomains, controller: sessionDataController)
+       RecentSearch.remove(baseDomains: baseDomains)
+     }
+ 
 @@ -1210,15 +1223,17 @@ class TabManager: NSObject {
      if tab.isPrivate {
        // Only when ALL tabs are dead, we clean up.
@@ -931,6 +949,33 @@ index 74619850..c399345b 100644
        if let tabURL = tab.visibleURL {
          let request =
            InternalURL.isValid(url: tabURL)
+@@ -1703,7 +1717,7 @@ class TabManager: NSObject {
+   /// - Parameter tab: The tab which is removed
+   func addTabToRecentlyClosed(_ tab: some TabState) {
+     if let savedItem = createRecentlyClosedFromActiveTab(tab) {
+-      RecentlyClosed.insert(savedItem)
++      RecentlyClosed.insert(savedItem, controller: sessionDataController)
+     }
+   }
+ 
+@@ -1717,7 +1731,7 @@ class TabManager: NSObject {
+       }
+     }
+ 
+-    RecentlyClosed.insertAll(allRecentlyClosed)
++    RecentlyClosed.insertAll(allRecentlyClosed, controller: sessionDataController)
+   }
+ 
+   /// Function to add all the tabs to recently closed before the list is removed entirely by
+@@ -1761,7 +1775,7 @@ class TabManager: NSObject {
+   /// Function used to auto delete outdated Recently Closed Tabs
+   func deleteOutdatedRecentlyClosed() {
+     // The time interval to remove Recently Closed 3 days
+-    RecentlyClosed.deleteAll(olderThan: 3.days)
++    RecentlyClosed.deleteAll(olderThan: 3.days, controller: sessionDataController)
+   }
+ 
+   /// An internal function to create a RecentlyClosed item from a tab
 @@ -1774,7 +1788,8 @@ class TabManager: NSObject {
        return nil
      }
@@ -2028,6 +2073,101 @@ index db9acee8..cb5d66de 100644
 +    return DataController.sharedInMemory.makeBackgroundContext()
    }
  }
+diff --git a/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift b/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift
+index 15ec4753..b97d2985 100644
+--- a/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift
++++ b/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift
+@@ -38,26 +38,34 @@ public final class RecentlyClosed: NSManagedObject, CRUD {
+   @NSManaged public var interactionState: Data?
+   @NSManaged public var historyIndex: Int16
+ 
+-  public class func get(with url: String) -> RecentlyClosed? {
+-    return getInternal(with: url)
++  public class func get(with url: String, controller: DataController = .shared) -> RecentlyClosed? {
++    return getInternal(with: url, context: controller.boundViewContext)
+   }
+ 
+   public class func all() -> [RecentlyClosed] {
++    all(controller: .shared)
++  }
++
++  public class func all(controller: DataController) -> [RecentlyClosed] {
+     let sortDescriptors = [
+       NSSortDescriptor(key: #keyPath(RecentlyClosed.dateAdded), ascending: false)
+     ]
+-    return all(sortDescriptors: sortDescriptors) ?? []
++    return all(sortDescriptors: sortDescriptors, context: controller.boundViewContext) ?? []
+   }
+ 
+   public class func first() -> RecentlyClosed? {
++    first(controller: .shared)
++  }
++
++  public class func first(controller: DataController) -> RecentlyClosed? {
+     let sortDescriptors = [
+       NSSortDescriptor(key: #keyPath(RecentlyClosed.dateAdded), ascending: false)
+     ]
+-    return first(sortDescriptors: sortDescriptors) ?? nil
++    return first(sortDescriptors: sortDescriptors, context: controller.boundViewContext) ?? nil
+   }
+ 
+-  public class func remove(with url: String) {
+-    DataController.perform { context in
++  public class func remove(with url: String, controller: DataController = .shared) {
++    controller.perform { context in
+       if let item = getInternal(with: url, context: context) {
+         item.delete(context: .existing(context))
+       }
+@@ -65,8 +73,8 @@ public final class RecentlyClosed: NSManagedObject, CRUD {
+   }
+ 
+   /// Removes the `RecentlyClosed` objects whose url belongs to one of the `baseDomains` provided.
+-  public class func remove(baseDomains: Set<String>) {
+-    DataController.perform { context in
++  public class func remove(baseDomains: Set<String>, controller: DataController = .shared) {
++    controller.perform { context in
+       // Filter down CoreData db as much as we can
+       let predicates = baseDomains.map { baseDomain in
+         NSPredicate(format: "url CONTAINS[c] %@", baseDomain)
+@@ -97,12 +105,14 @@ public final class RecentlyClosed: NSManagedObject, CRUD {
+     RecentlyClosed.deleteAll()
+   }
+ 
+-  public class func insert(_ saved: SavedRecentlyClosed) {
+-    Self.insertAll([saved])
++  public class func insert(_ saved: SavedRecentlyClosed, controller: DataController = .shared) {
++    Self.insertAll([saved], controller: controller)
+   }
+ 
+-  public class func insertAll(_ savedList: [SavedRecentlyClosed]) {
+-    DataController.perform { context in
++  public class func insertAll(
++    _ savedList: [SavedRecentlyClosed], controller: DataController = .shared
++  ) {
++    controller.perform { context in
+       savedList.enumerated().forEach { index, saved in
+         if let entity = entity(in: context) {
+           let source = RecentlyClosed(entity: entity, insertInto: context)
+@@ -116,13 +126,17 @@ public final class RecentlyClosed: NSManagedObject, CRUD {
+     }
+   }
+ 
+-  public class func deleteAll(olderThan timeInterval: TimeInterval) {
++  public class func deleteAll(
++    olderThan timeInterval: TimeInterval, controller: DataController = .shared
++  ) {
+     let addedKeyPath = #keyPath(RecentlyClosed.dateAdded)
+     let date = Date().advanced(by: -timeInterval) as NSDate
+ 
+     let predicate = NSPredicate(format: "\(addedKeyPath) != nil AND \(addedKeyPath) < %@", date)
+ 
+-    self.deleteAll(predicate: predicate)
++    controller.perform { context in
++      self.deleteAll(predicate: predicate, context: .existing(context))
++    }
+   }
+ 
+   // MARK: Private
 diff --git a/ios/brave-ios/Sources/Data/models/SessionTab.swift b/ios/brave-ios/Sources/Data/models/SessionTab.swift
 index 4a8707c0..8948bf91 100644
 --- a/ios/brave-ios/Sources/Data/models/SessionTab.swift

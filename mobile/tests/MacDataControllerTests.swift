@@ -165,6 +165,23 @@ struct MacDataControllerTests {
     precondition(tabB.title == "B" && tabB.interactionState.isEmpty)
     precondition(SessionTabGroup.all(windowId: windowID, controller: sessionA).count == 1)
     precondition(SessionTabGroup.all(windowId: windowID, controller: sessionB).isEmpty)
+
+    let url = URL(string: "https://example.com/shared")!
+    RecentlyClosed.insert(
+      SavedRecentlyClosed(url: url, title: "A", interactionState: nil, order: 0),
+      controller: sessionA
+    )
+    RecentlyClosed.insert(
+      SavedRecentlyClosed(url: url, title: "B", interactionState: nil, order: 0),
+      controller: sessionB
+    )
+    await sessionA.flushPendingWrites()
+    await sessionB.flushPendingWrites()
+    DataController.shared = sessionB
+    RecentlyClosed.remove(with: url.absoluteString, controller: sessionA)
+    await sessionA.flushPendingWrites()
+    precondition(RecentlyClosed.all(controller: sessionA).isEmpty)
+    precondition(RecentlyClosed.all(controller: sessionB).first?.title == "B")
     print("Tab sessions and groups remain attached to their originating profiles")
     print("Queued profile data operations stay bound to the original store")
   }
