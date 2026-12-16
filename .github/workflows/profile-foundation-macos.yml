@@ -31,6 +31,8 @@ jobs:
             https://github.com/brave/brave-core.git "$core"
           git -C "$core" sparse-checkout set --no-cone \
             /ios/app/brave_core_main.mm \
+            /ios/app/brave_core_main.h \
+            /ios/app/brave_core_switches.h \
             /ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift \
             /ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift \
             /ios/brave-ios/Sources/Data/models/DataController.swift \
@@ -46,6 +48,7 @@ jobs:
           git -C "$core" checkout --quiet HEAD
           git -C "$core" apply \
             --include=ios/app/brave_core_main.mm \
+            --include=ios/app/brave_core_main.h \
             --include=ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift \
             --include=ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift \
             --include=ios/brave-ios/Sources/Data/models/DataController.swift \

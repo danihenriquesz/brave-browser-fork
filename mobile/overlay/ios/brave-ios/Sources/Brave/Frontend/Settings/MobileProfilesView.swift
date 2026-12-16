@@ -18,7 +18,7 @@ private func profileText(_ key: String) -> String {
 private final class ProfileEditor {
   static let shared = ProfileEditor()
   private(set) var value = try? BrowserProfileSession.read()
-  let runningID = BrowserProfileSession.current.id
+  var runningID: UUID? { BrowserProfileSession.current.id }
 
   func update(_ change: (inout MobileProfiles) throws -> Void) throws {
     guard var copy = value else { throw MobileProfiles.Failure.invalidProfile }

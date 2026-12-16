@@ -100,6 +100,25 @@ xcrun clang++ -std=c++17 -fobjc-arc -fblocks -framework Foundation \
   "$scratch/MacProfileLoaderTests.mm" -o "$scratch/profile-loader"
 "$scratch/profile-loader"
 
+# Type-check the Objective-C profile loader interface as imported by iOS Swift.
+mkdir "$scratch/ProfileLoaderBridge"
+cp "$core/ios/app/brave_core_main.h" "$core/ios/app/brave_core_switches.h" \
+  "$scratch/ProfileLoaderBridge/"
+cat > "$scratch/ProfileLoaderBridge/bridge.h" <<'OBJC'
+#import <Foundation/Foundation.h>
+@interface BraveProfileController : NSObject @end
+#import "brave_core_main.h"
+OBJC
+cat > "$scratch/ProfileLoaderBridge/module.modulemap" <<'MODULE'
+module ProfileLoaderBridge {
+  header "bridge.h"
+  export *
+}
+MODULE
+ios_sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0 -sdk "$ios_sdk" \
+  -I "$scratch/ProfileLoaderBridge" "$here/ProfileLoaderBridgeCheck.swift"
+
 # Exercise per-profile WebKit configurations and in-memory private stores.
 cat > "$scratch/BraveCoreSupport.swift" <<'SWIFT'
 public struct FeatureFlag {
