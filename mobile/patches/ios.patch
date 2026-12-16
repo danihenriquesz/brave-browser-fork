@@ -106,14 +106,36 @@ index 0dfa3bcb..3580ede8 100644
        conditions.prefersToActivateForTargetContentIdentifierPredicate = preferPredicate
      }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
-index 1d6284a1..7412e772 100644
+index 1d6284a1..bce6b763 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
-@@ -325,6 +325,9 @@ public class SearchEngines {
+@@ -55,15 +55,20 @@ enum DefaultEngineType: String {
+ public class SearchEngines {
+   private let initialSearchEngines: InitialSearchEngines
+   private let locale: Locale
++  private let mobileProfile: MobileProfile
+ 
+   public var isBraveSearchDefaultRegion: Bool {
+     return initialSearchEngines.isBraveSearchDefaultRegion
+   }
+ 
+-  public init(locale: Locale = .current) {
++  public init(
++    locale: Locale = .current,
++    mobileProfile: MobileProfile = BrowserProfileSession.current
++  ) {
+     initialSearchEngines = InitialSearchEngines(locale: locale)
+ 
+     self.locale = locale
++    self.mobileProfile = mobileProfile
+   }
+ 
+   public func searchEngineSetup() {
+@@ -325,6 +330,9 @@ public class SearchEngines {
    }
  
    fileprivate func customEngineFilePath() -> String {
-+    if let url = BrowserProfileSession.current.searchEnginesURL {
++    if let url = mobileProfile.searchEnginesURL {
 +      return url.path
 +    }
      guard
@@ -313,6 +335,26 @@ index c941a7f4..a29d2b87 100644
        activeWindow = sessionWindows.removeFirst()
      }
  
+diff --git a/ios/brave-ios/Sources/Brave/Providers/Profile.swift b/ios/brave-ios/Sources/Brave/Providers/Profile.swift
+index b9628010..2de405a6 100644
+--- a/ios/brave-ios/Sources/Brave/Providers/Profile.swift
++++ b/ios/brave-ios/Sources/Brave/Providers/Profile.swift
+@@ -12,9 +12,13 @@ import Shared
+ import os.log
+ 
+ open class LegacyBrowserProfile {
++  public let mobileProfile: MobileProfile
++
+   public lazy var searchEngines: SearchEngines = {
+-    return SearchEngines()
++    return SearchEngines(mobileProfile: mobileProfile)
+   }()
+ 
+-  public init() {}
++  public init(mobileProfile: MobileProfile = BrowserProfileSession.current) {
++    self.mobileProfile = mobileProfile
++  }
+ }
 diff --git a/ios/brave-ios/Sources/Brave/States/BrowserState.swift b/ios/brave-ios/Sources/Brave/States/BrowserState.swift
 index 77c63ad7..e8898c8d 100644
 --- a/ios/brave-ios/Sources/Brave/States/BrowserState.swift
