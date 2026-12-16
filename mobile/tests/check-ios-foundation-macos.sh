@@ -10,7 +10,7 @@ public enum AppInfo {
   public static let sharedContainerIdentifier = "brave.profile.preferences.tests"
 }
 public enum AppConstants {
-  public static let isRunningTest = true
+  public static let isRunningTest = false
 }
 public final class WeakList<T> {
   private var values: [T] = []
@@ -37,8 +37,8 @@ swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   -o "$scratch/profile-preferences"
 DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-preferences"
 
-# Use the actual queue implementation with an empty Core Data model. UIKit and
-# iOS-only file protection are omitted from this macOS in-memory regression test.
+# Use the actual queue and deletion code with a small test model. UIKit and
+# iOS-only file protection are omitted from this macOS regression test.
 python3 - "$core" "$scratch" <<'PY'
 from pathlib import Path
 import re
@@ -50,7 +50,7 @@ source = (models / "DataController.swift").read_text()
 source = source.replace("import Preferences\n", "").replace("import UIKit\n", "")
 start = source.index("  private static let model: NSManagedObjectModel = {")
 end = source.index("\n  private let operationQueue:", start)
-source = source[:start] + "  private static let model = NSManagedObjectModel()\n" + source[end:]
+source = source[:start] + "  private static let model = makeProfileTestModel()\n" + source[end:]
 source, count = re.subn(
     r"(?m)^\s*let completeProtection = FileProtectionType\.completeUntilFirstUserAuthentication as NSObject\n"
     r"\s*\w+\.setOption\(completeProtection, forKey: NSPersistentStoreFileProtectionKey\)\n",
@@ -66,6 +66,7 @@ PY
 
 swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   "$scratch/DataController.swift" "$scratch/InMemoryDataController.swift" \
+  "$core/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift" \
   "$scratch/LoggingSupport.swift" "$here/MacDataControllerTests.swift" \
   -o "$scratch/profile-data"
-DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-data"
+DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-data" "$scratch"

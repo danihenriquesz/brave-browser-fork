@@ -5,6 +5,39 @@
 import CoreData
 import Foundation
 
+@objc(ProfileTestRecord)
+final class ProfileTestRecord: NSManagedObject, CRUD {
+  @NSManaged var value: String
+}
+
+func makeProfileTestModel() -> NSManagedObjectModel {
+  let attribute = NSAttributeDescription()
+  attribute.name = "value"
+  attribute.attributeType = .stringAttributeType
+  attribute.isOptional = false
+  let entity = NSEntityDescription()
+  entity.name = "ProfileTestRecord"
+  entity.managedObjectClassName = NSStringFromClass(ProfileTestRecord.self)
+  entity.properties = [attribute]
+  let model = NSManagedObjectModel()
+  model.entities = [entity]
+  return model
+}
+
+private final class SQLiteTestController: DataController {
+  private let url: URL
+
+  init(url: URL) {
+    self.url = url
+    super.init()
+    initializeOnce()
+  }
+
+  override func addPersistentStore(for container: NSPersistentContainer, store: URL) {
+    container.persistentStoreDescriptions = [NSPersistentStoreDescription(url: url)]
+  }
+}
+
 private final class ResultBox: @unchecked Sendable {
   private let lock = NSLock()
   private var result = false
@@ -18,11 +51,13 @@ struct MacDataControllerTests {
     let first = InMemoryDataController()
     let second = InMemoryDataController()
     DataController.shared = first
-    let firstStore = DataController.swiftUIContext.persistentStoreCoordinator
+    let firstViewContext = DataController.swiftUIContext
+    let firstStore = firstViewContext.persistentStoreCoordinator
     let started = DispatchSemaphore(value: 0)
     let release = DispatchSemaphore(value: 0)
     let done = DispatchSemaphore(value: 0)
     let result = ResultBox()
+    let ownerResult = ResultBox()
 
     DataController.perform(save: false) { _ in
       started.signal()
@@ -31,18 +66,70 @@ struct MacDataControllerTests {
     precondition(started.wait(timeout: .now() + 15) == .success)
     DataController.perform(save: false) { context in
       result.set(context.persistentStoreCoordinator === firstStore)
+      ownerResult.set(DataController.owningViewContext(for: context) === firstViewContext)
       done.signal()
     }
     DataController.shared = second
     release.signal()
     precondition(done.wait(timeout: .now() + 15) == .success)
     precondition(result.get(), "Queued work escaped its original profile store")
+    precondition(ownerResult.get(), "Queued work lost its original view context")
+
+    let explicitResult = ResultBox()
+    first.perform(save: false) { context in
+      explicitResult.set(context.persistentStoreCoordinator === firstStore)
+    }
+    await first.flushPendingWrites()
+    precondition(explicitResult.get(), "Explicit work used the globally selected store")
 
     DataController.shared = first
     let flushed = ResultBox()
     DataController.perform(save: false) { _ in flushed.set(true) }
     await first.flushPendingWrites()
     precondition(flushed.get(), "The queue barrier returned before earlier work")
+
+    let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+    let profileA = SQLiteTestController(url: directory.appendingPathComponent("profile-a.sqlite"))
+    let profileB = SQLiteTestController(url: directory.appendingPathComponent("profile-b.sqlite"))
+    for (controller, value) in [(profileA, "A"), (profileB, "B")] {
+      controller.perform { context in
+        let record = NSEntityDescription.insertNewObject(
+          forEntityName: "ProfileTestRecord", into: context
+        ) as! ProfileTestRecord
+        record.value = value
+      }
+      await controller.flushPendingWrites()
+    }
+
+    DataController.shared = profileA
+    let viewA = DataController.swiftUIContext
+    let recordA = viewA.performAndWait {
+      try! viewA.fetch(NSFetchRequest<ProfileTestRecord>(entityName: "ProfileTestRecord")).first!
+    }
+    DataController.shared = profileB
+    let viewB = DataController.swiftUIContext
+    let recordB = viewB.performAndWait {
+      try! viewB.fetch(NSFetchRequest<ProfileTestRecord>(entityName: "ProfileTestRecord")).first!
+    }
+
+    DataController.shared = profileA
+    let deleteStarted = DispatchSemaphore(value: 0)
+    let allowDelete = DispatchSemaphore(value: 0)
+    DataController.perform(save: false) { _ in
+      deleteStarted.signal()
+      precondition(allowDelete.wait(timeout: .now() + 15) == .success)
+    }
+    precondition(deleteStarted.wait(timeout: .now() + 15) == .success)
+    ProfileTestRecord.deleteAll()
+    DataController.shared = profileB
+    allowDelete.signal()
+    await profileA.flushPendingWrites()
+    viewA.performAndWait {
+      precondition(recordA.isDeleted, "A batch deletion was not merged into its owning profile")
+    }
+    viewB.performAndWait {
+      precondition(!recordB.isDeleted && recordB.value == "B", "A batch deletion affected another profile")
+    }
     print("Queued profile data operations stay bound to the original store")
   }
 }

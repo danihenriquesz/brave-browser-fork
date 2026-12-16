@@ -489,11 +489,41 @@ index e92fe984..d31a4aa5 100644
  
    /// Stores the users wallet password in the keychain so that they may unlock using biometrics/passcode
    func storePasswordInKeychain(_ password: String) -> OSStatus {
+diff --git a/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift b/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift
+index 91c6f13c..553145f3 100644
+--- a/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift
++++ b/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift
+@@ -80,12 +80,9 @@ extension Deletable {
+       do {
+         // NSBatchDeleteRequest can't be used for in-memory store we use in tests and PBM.
+         // Have to delete objects one by one.
+-        var isInMemoryContext: Bool = false
+-        if let currentCoordinator = context.persistentStoreCoordinator,
+-          let inMemoryCoordinator = DataController.viewContextInMemory.persistentStoreCoordinator
+-        {
+-          isInMemoryContext = currentCoordinator == inMemoryCoordinator
+-        }
++        let isInMemoryContext = context.persistentStoreCoordinator?.persistentStores.contains {
++          $0.type == NSInMemoryStoreType
++        } ?? false
+         if AppConstants.isRunningTest || isInMemoryContext {
+           let results = try context.fetch(request) as? [NSManagedObject]
+           results?.forEach {
+@@ -115,7 +112,8 @@ extension Deletable {
+           // Merging changes to view context is important because fetch results controllers
+           // listen for changes in this context.
+           // Worker context is also updated in case of performing further operations with it.
+-          let contextsToUpdate = [DataController.viewContext, context]
++          let viewContext = DataController.owningViewContext(for: context)
++          let contextsToUpdate = viewContext === context ? [context] : [viewContext, context]
+           NSManagedObjectContext.mergeChanges(
+             fromRemoteContextSave: changes,
+             into: contextsToUpdate
 diff --git a/ios/brave-ios/Sources/Data/models/DataController.swift b/ios/brave-ios/Sources/Data/models/DataController.swift
-index db9acee8..20c5b7a6 100644
+index db9acee8..9113a82e 100644
 --- a/ios/brave-ios/Sources/Data/models/DataController.swift
 +++ b/ios/brave-ios/Sources/Data/models/DataController.swift
-@@ -20,7 +20,8 @@ public enum WriteContext {
+@@ -20,8 +20,10 @@ public enum WriteContext {
  }
  
  public class DataController {
@@ -501,9 +531,11 @@ index db9acee8..20c5b7a6 100644
 +  // A controller keeps the store it was created for, including pending writes.
 +  private let databaseName: String
    private static let modelName = "Model"
++  private static let owningViewContextKey = "DataController.owningViewContext"
  
    /// This code is checked when the persistent store is loaded.
-@@ -52,6 +53,14 @@ public class DataController {
+   /// For all codes except this one we crash the app because of database failure.
+@@ -52,6 +54,14 @@ public class DataController {
  
    private var initializationCompleted = false
  
@@ -518,7 +550,7 @@ index db9acee8..20c5b7a6 100644
    /// Initialization logic will run only once, then do nothing on subsequent calls to this method.
    public func initializeOnce() {
      if initializationCompleted { return }
-@@ -60,6 +69,13 @@ public class DataController {
+@@ -60,6 +70,13 @@ public class DataController {
      initializationCompleted = true
    }
  
@@ -532,7 +564,7 @@ index db9acee8..20c5b7a6 100644
    // MARK: - Public interface
  
    public static var shared: DataController = DataController()
-@@ -86,7 +102,7 @@ public class DataController {
+@@ -86,7 +103,7 @@ public class DataController {
        fatalError()
      }
  
@@ -541,26 +573,76 @@ index db9acee8..20c5b7a6 100644
    }
  
    // MARK: - Data framework interface
-@@ -109,14 +125,12 @@ public class DataController {
+@@ -96,11 +113,6 @@ public class DataController {
+     save: Bool = true,
+     task: @escaping (NSManagedObjectContext) -> Void
+   ) {
+-    if !DataController.shared.initializationCompleted && !AppConstants.isRunningTest {
+-      assertionFailure("Performing on context before database initialized")
+-      return
+-    }
+-
+     switch context {
+     case .existing(let existingContext):
+       // If existing context is provided, we only call the code closure.
+@@ -109,30 +121,33 @@ public class DataController {
        task(existingContext)
      case .new(let inMemory):
        // Though keeping same queue does not make a difference but kept them diff for independent processing.
 -      let queue =
 -        inMemory
 -        ? DataController.sharedInMemory.operationQueue : DataController.shared.operationQueue
-+      let controller = inMemory ? DataController.sharedInMemory : DataController.shared
-+      let queue = controller.operationQueue
- 
-       queue.addOperation({
+-
+-      queue.addOperation({
 -        let backgroundContext =
 -          inMemory
 -          ? DataController.newBackgroundContextInMemory() : DataController.newBackgroundContext()
-+        // Do not look up `shared` again when the queued work eventually runs.
-+        let backgroundContext = controller.makeBackgroundContext()
-         // performAndWait doesn't block main thread because it fires on OperationQueue`s background thread.
-         backgroundContext.performAndWait {
-           task(backgroundContext)
-@@ -188,8 +202,8 @@ public class DataController {
+-        // performAndWait doesn't block main thread because it fires on OperationQueue`s background thread.
+-        backgroundContext.performAndWait {
+-          task(backgroundContext)
+-
+-          guard save && backgroundContext.hasChanges else { return }
+-
+-          do {
+-            assert(!Thread.isMainThread)
+-            try backgroundContext.save()
+-          } catch {
+-            Logger.module.error(
+-              "performTask save error: \(error.localizedDescription, privacy: .public)"
+-            )
+-          }
++      let controller = inMemory ? DataController.sharedInMemory : DataController.shared
++      controller.perform(save: save, task: task)
++    }
++  }
++
++  /// Schedules work on this controller even if the selected profile later changes.
++  func perform(save: Bool = true, task: @escaping (NSManagedObjectContext) -> Void) {
++    if !initializationCompleted && !AppConstants.isRunningTest {
++      assertionFailure("Performing on context before database initialized")
++      return
++    }
++
++    operationQueue.addOperation {
++      let backgroundContext = self.makeBackgroundContext()
++      backgroundContext.performAndWait {
++        task(backgroundContext)
++
++        guard save && backgroundContext.hasChanges else { return }
++        do {
++          assert(!Thread.isMainThread)
++          try backgroundContext.save()
++        } catch {
++          Logger.module.error(
++            "performTask save error: \(error.localizedDescription, privacy: .public)"
++          )
+         }
+-      })
++      }
+     }
+   }
+ 
+@@ -188,8 +203,9 @@ public class DataController {
      container.viewContext.automaticallyMergesChangesFromParent = true
    }
  
@@ -568,13 +650,19 @@ index db9acee8..20c5b7a6 100644
 -    let backgroundContext = DataController.shared.container.newBackgroundContext()
 +  private func makeBackgroundContext() -> NSManagedObjectContext {
 +    let backgroundContext = container.newBackgroundContext()
++    backgroundContext.userInfo[Self.owningViewContextKey] = container.viewContext
      // In theory, the merge policy should not matter
      // since all operations happen on a synchronized operation queue.
      // But in case of any bugs it's better to have one, so the app won't crash for users.
-@@ -197,9 +211,11 @@ public class DataController {
+@@ -197,9 +213,16 @@ public class DataController {
      return backgroundContext
    }
  
++  /// A context created by this controller must merge into the same store's view context.
++  static func owningViewContext(for context: NSManagedObjectContext) -> NSManagedObjectContext {
++    (context.userInfo[owningViewContextKey] as? NSManagedObjectContext) ?? context
++  }
++
 +  static func newBackgroundContext() -> NSManagedObjectContext {
 +    return DataController.shared.makeBackgroundContext()
 +  }
