@@ -19,6 +19,9 @@ final class ProfileSearchEngineIsolationTests: XCTestCase {
       for url in [firstProfile.searchEnginesURL, secondProfile.searchEnginesURL].compactMap({ $0 }) {
         try? FileManager.default.removeItem(at: url)
       }
+      for suite in [firstProfile.defaultsSuite, secondProfile.defaultsSuite].compactMap({ $0 }) {
+        UserDefaults.standard.removePersistentDomain(forName: suite)
+      }
     }
 
     func engine(_ name: String) -> OpenSearchEngine {
@@ -34,6 +37,10 @@ final class ProfileSearchEngineIsolationTests: XCTestCase {
 
     let first = LegacyBrowserProfile(mobileProfile: firstProfile).searchEngines
     let second = LegacyBrowserProfile(mobileProfile: secondProfile).searchEngines
+    first.shouldShowSearchSuggestions = true
+    second.shouldShowSearchSuggestions = false
+    XCTAssertTrue(first.shouldShowSearchSuggestions)
+    XCTAssertFalse(second.shouldShowSearchSuggestions)
     await first.loadSearchEngines()
     await second.loadSearchEngines()
     try await first.addSearchEngine(engine("FirstProfileSearch"))

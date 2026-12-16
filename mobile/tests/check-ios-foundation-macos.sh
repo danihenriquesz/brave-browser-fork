@@ -51,6 +51,22 @@ swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   -o "$scratch/profile-preferences"
 DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-preferences"
 
+# Exercise the production quick-search mutations against two preference stores.
+python3 - "$core" "$scratch" <<'PY'
+from pathlib import Path
+import sys
+
+core, scratch = map(Path, sys.argv[1:])
+source = (core / "ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift").read_text()
+start = source.index("extension QuickSearchItemID {")
+(scratch / "QuickSearchFixture.swift").write_text("import Foundation\nimport Shared\n" + source[start:])
+PY
+swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
+  "$core/ios/brave-ios/Sources/Preferences/Preferences.swift" \
+  "$scratch/LoggingSupport.swift" "$scratch/QuickSearchFixture.swift" \
+  "$here/MacQuickSearchProfileTests.swift" -o "$scratch/profile-quick-search"
+DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-quick-search"
+
 # Exercise the production keychain methods with a fake keychain and two profiles.
 python3 - "$core" "$scratch" <<'PY'
 from pathlib import Path

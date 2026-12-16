@@ -77,7 +77,7 @@ struct ProfilePreferencesTests {
     precondition(mode.value == .normal)
     precondition(lock.value)
     precondition(Preferences.defaultContainer.object(forKey: key) == nil)
-    lock.value = false
+    try lock.write(false, for: personal)
     precondition(applicationNotifications == 1)
     lock.value = true
 
@@ -87,11 +87,17 @@ struct ProfilePreferencesTests {
     precondition(theme.read(in: Preferences.applicationContainer) == "personal")
     precondition(theme.read(in: workDefaults) == "work")
     precondition(theme.read(in: nil) == "default")
+    try theme.write("personal updated", for: personal)
+    precondition(theme.value == "work")
+    let personalValue = try theme.read(for: personal)
+    let workValue = try theme.read(for: work)
+    precondition(personalValue == "personal updated")
+    precondition(workValue == "work")
     precondition(personalNotifications == 0)
     BrowserProfileSession.setCurrent(personal)
     try Preferences.activateProfile(personal)
     precondition(personalNotifications > 0)
-    precondition(theme.value == "personal")
+    precondition(theme.value == "personal updated")
     precondition(optional.value == "personal value")
     precondition(mode.value == .compact)
     precondition(lock.value)

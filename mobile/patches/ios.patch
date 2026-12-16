@@ -328,7 +328,7 @@ index 71b2f62d..f0a08623 100644
        Logger.module.error("Failed to load wallet. One or more services were unavailable")
        return nil
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-index 6f2db76d..bd14fc9a 100644
+index 6f2db76d..bb51ea39 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
 @@ -296,7 +296,7 @@ public class BrowserViewController: UIViewController {
@@ -357,16 +357,18 @@ index 6f2db76d..bd14fc9a 100644
        privateBrowsingManager: privateBrowsingManager,
        tabCreationFactory: TabStateFactory.create
      )
-@@ -410,7 +413,7 @@ public class BrowserViewController: UIViewController {
-         // from another device - Clean local sync chain
-         if self.profileController.syncAPI.shouldLeaveSyncGroup {
-           self.profileController.syncAPI.leaveSyncGroup()
--        } else {
-+        } else if self.profile.mobileProfile.id == BrowserProfileSession.current.id {
+@@ -413,7 +416,9 @@ public class BrowserViewController: UIViewController {
+         } else {
            // Update the preference based on the underlying Chromium prefs
            // Remove this when the pref is deleted: https://github.com/brave/brave-browser/issues/47487
-           Preferences.Chromium.syncEnabled.value = profileController.syncAPI.isInSyncGroup
-@@ -494,7 +497,9 @@ public class BrowserViewController: UIViewController {
+-          Preferences.Chromium.syncEnabled.value = profileController.syncAPI.isInSyncGroup
++          try? Preferences.Chromium.syncEnabled.write(
++            profileController.syncAPI.isInSyncGroup, for: self.profile.mobileProfile
++          )
+         }
+       }
+     }
+@@ -494,7 +499,9 @@ public class BrowserViewController: UIViewController {
    fileprivate func didInit() {
      updateApplicationShortcuts()
      tabManager.addDelegate(self)
@@ -377,7 +379,7 @@ index 6f2db76d..bd14fc9a 100644
      downloadQueue.delegate = self
  
      // Observe some user preferences
-@@ -1558,7 +1563,8 @@ public class BrowserViewController: UIViewController {
+@@ -1558,7 +1565,8 @@ public class BrowserViewController: UIViewController {
    private func checkCrashRestorationOrSetupTabs() {
      if crashedLastSession {
        // Make sure there's at least one real tab open
@@ -387,7 +389,7 @@ index 6f2db76d..bd14fc9a 100644
        if !canRestoreTabs {
          tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          presentCrashReporterCalloutIfNeeded()
-@@ -1606,7 +1612,7 @@ public class BrowserViewController: UIViewController {
+@@ -1606,7 +1614,7 @@ public class BrowserViewController: UIViewController {
          self.presentCrashReporterCalloutIfNeeded()
        },
        noCallback: { _ in
@@ -396,7 +398,7 @@ index 6f2db76d..bd14fc9a 100644
          self.tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          self.presentCrashReporterCalloutIfNeeded()
        }
-@@ -2695,7 +2701,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2695,7 +2703,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
        profile = profile.offTheRecordProfile
      }
      if let cryptoStore = self.walletStore?.cryptoStore
@@ -405,7 +407,7 @@ index 6f2db76d..bd14fc9a 100644
      {
        cryptoStore.rejectAllPendingWebpageRequests()
      }
-@@ -2741,7 +2747,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2741,7 +2749,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
      }
      guard
        let cryptoStore = self.walletStore?.cryptoStore
@@ -518,15 +520,114 @@ index a92f2f99..cd65ea03 100644
          policyDecider: currentTab?.detachedPrivacyHelper,
          tabDelegate: self,
          downloadDelegate: nil
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift
+index 80f72b86..90ccd82b 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift
+@@ -5,6 +5,7 @@
+ 
+ import BraveCore
+ import Preferences
++import Shared
+ 
+ extension QuickSearchItem {
+   /// Whether the Brave Search verticals are part of the catalog. They ship to new installs only.
+@@ -86,48 +87,59 @@ extension Array where Element == QuickSearchItem {
+ 
+ extension QuickSearchItemID {
+   var isQuickSearchEnabled: Bool {
+-    !(Preferences.Search.quickSearchDisabled.value ?? []).contains(rawValue)
++    isQuickSearchEnabled(for: BrowserProfileSession.current)
+   }
+ 
+-  func setQuickSearchEnabled(_ enabled: Bool) {
+-    var disabledRawValues = Preferences.Search.quickSearchDisabled.value ?? []
++  func isQuickSearchEnabled(for profile: MobileProfile) -> Bool {
++    let disabled = (try? Preferences.Search.quickSearchDisabled.read(for: profile)) ?? []
++    return !disabled.contains(rawValue)
++  }
++
++  func setQuickSearchEnabled(
++    _ enabled: Bool, profile: MobileProfile = BrowserProfileSession.current
++  ) {
++    var disabledRawValues = (try? Preferences.Search.quickSearchDisabled.read(for: profile)) ?? []
+     disabledRawValues.removeAll { $0 == rawValue }
+     if !enabled {
+       disabledRawValues.append(rawValue)
+     }
+-    Preferences.Search.quickSearchDisabled.value = disabledRawValues
++    try? Preferences.Search.quickSearchDisabled.write(disabledRawValues, for: profile)
+   }
+ 
+   /// Gives the receiver the first stored position, so a freshly added engine shows up next to
+   /// the default engine rather than at the end of the row.
+-  func moveToFrontOfQuickSearchOrder() {
+-    guard let order = Preferences.Search.quickSearchOrder.value else { return }
+-    Preferences.Search.quickSearchOrder.value = [rawValue] + order.filter { $0 != rawValue }
++  func moveToFrontOfQuickSearchOrder(profile: MobileProfile = BrowserProfileSession.current) {
++    guard let order = try? Preferences.Search.quickSearchOrder.read(for: profile) else { return }
++    try? Preferences.Search.quickSearchOrder.write(
++      [rawValue] + order.filter { $0 != rawValue }, for: profile
++    )
+   }
+ 
+   /// Moves persisted quick search state from the receiver to `newID`, keeping its position.
+-  func rekeyQuickSearchState(to newID: QuickSearchItemID) {
++  func rekeyQuickSearchState(
++    to newID: QuickSearchItemID, profile: MobileProfile = BrowserProfileSession.current
++  ) {
+     guard newID != self else { return }
+ 
+-    if let order = Preferences.Search.quickSearchOrder.value {
+-      Preferences.Search.quickSearchOrder.value = order.map {
++    if let order = try? Preferences.Search.quickSearchOrder.read(for: profile) {
++      try? Preferences.Search.quickSearchOrder.write(order.map {
+         $0 == rawValue ? newID.rawValue : $0
+-      }
++      }, for: profile)
+     }
+ 
+-    if !isQuickSearchEnabled {
+-      setQuickSearchEnabled(true)
+-      newID.setQuickSearchEnabled(false)
++    if !isQuickSearchEnabled(for: profile) {
++      setQuickSearchEnabled(true, profile: profile)
++      newID.setQuickSearchEnabled(false, profile: profile)
+     }
+   }
+ 
+   /// Removes all persisted quick search state for the receiver.
+-  func removeQuickSearchState() {
+-    if let order = Preferences.Search.quickSearchOrder.value {
+-      Preferences.Search.quickSearchOrder.value = order.filter { $0 != rawValue }
++  func removeQuickSearchState(profile: MobileProfile = BrowserProfileSession.current) {
++    if let order = try? Preferences.Search.quickSearchOrder.read(for: profile) {
++      try? Preferences.Search.quickSearchOrder.write(order.filter { $0 != rawValue }, for: profile)
+     }
+-    if let disabled = Preferences.Search.quickSearchDisabled.value {
+-      Preferences.Search.quickSearchDisabled.value = disabled.filter { $0 != rawValue }
++    if let disabled = try? Preferences.Search.quickSearchDisabled.read(for: profile) {
++      try? Preferences.Search.quickSearchDisabled.write(disabled.filter { $0 != rawValue }, for: profile)
+     }
+   }
+ }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
-index 1d6284a1..bce6b763 100644
+index 1d6284a1..db4fcf43 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
-@@ -55,15 +55,20 @@ enum DefaultEngineType: String {
+@@ -55,15 +55,28 @@ enum DefaultEngineType: String {
  public class SearchEngines {
    private let initialSearchEngines: InitialSearchEngines
    private let locale: Locale
 +  private let mobileProfile: MobileProfile
++
++  private func preference<T: Equatable>(_ option: Preferences.Option<T>) -> T {
++    (try? option.read(for: mobileProfile)) ?? option.defaultValue
++  }
++
++  private func setPreference<T: Equatable>(_ option: Preferences.Option<T>, _ value: T) {
++    try? option.write(value, for: mobileProfile)
++  }
  
    public var isBraveSearchDefaultRegion: Bool {
      return initialSearchEngines.isBraveSearchDefaultRegion
@@ -544,7 +645,160 @@ index 1d6284a1..bce6b763 100644
    }
  
    public func searchEngineSetup() {
-@@ -325,6 +330,9 @@ public class SearchEngines {
+@@ -74,7 +87,7 @@ public class SearchEngines {
+   public func updateYahooJPOrderIfNeeded() {
+     guard let region = locale.region?.identifier,
+       initialSearchEngines.yahooJapanEnabledRegions.contains(region),
+-      DefaultEngineType.standard.option.value
++      preference(DefaultEngineType.standard.option)
+         != InitialSearchEngines.SearchEngineID.yahoojp.rawValue
+     else { return }
+     // Move Yahoo! JP to the second position (after the DSE)
+@@ -124,9 +137,9 @@ public class SearchEngines {
+       initialSearchEngines.yahooJapanEnabledRegions.contains(region),
+       let dseStandard = defaultEngine(forType: .standard),
+       dseStandard.engineID == InitialSearchEngines.SearchEngineID.google.rawValue,
+-      Preferences.Search.userPickedDSEName.value == nil
++      preference(Preferences.Search.userPickedDSEName) == nil
+     else { return }
+-    DefaultEngineType.standard.option.value = InitialSearchEngines.SearchEngineID.yahoojp.rawValue
++    setPreference(DefaultEngineType.standard.option, InitialSearchEngines.SearchEngineID.yahoojp.rawValue)
+     // Make sure Yahoo! JAPAN is at the first position of the list
+     if let oldIndex = orderedEngines.firstIndex(where: {
+       $0.engineID == InitialSearchEngines.SearchEngineID.yahoojp.rawValue
+@@ -138,7 +151,7 @@ public class SearchEngines {
+ 
+   /// If no engine type is specified this method returns search engine for regular browsing.
+   func defaultEngine(forType engineType: DefaultEngineType) -> OpenSearchEngine? {
+-    if let name = engineType.option.value,
++    if let name = preference(engineType.option),
+       let defaultEngine = orderedEngines.first(where: {
+         $0.engineID == name || $0.shortName == name
+       })
+@@ -146,7 +159,7 @@ public class SearchEngines {
+       return defaultEngine
+     }
+ 
+-    let defaultEngineName = engineType.option.value ?? ""
++    let defaultEngineName = preference(engineType.option) ?? ""
+ 
+     let defaultEngine = orderedEngines.first(where: {
+       $0.engineID?.caseInsensitiveCompare(defaultEngineName) == .orderedSame
+@@ -159,10 +172,9 @@ public class SearchEngines {
+   /// For updating search engines use `updateDefaultEngine()` method.
+   func setInitialDefaultEngine(_ engine: String) {
+     // update engine
+-    DefaultEngineType.standard.option.value = engine
++    setPreference(DefaultEngineType.standard.option, engine)
+     // set Brave Search as the DSE for private mode
+-    DefaultEngineType.privateMode.option.value =
+-      InitialSearchEngines.SearchEngineID.braveSearch.rawValue
++    setPreference(DefaultEngineType.privateMode.option, InitialSearchEngines.SearchEngineID.braveSearch.rawValue)
+ 
+     let priorityEngine = initialSearchEngines.priorityEngine?.rawValue
+     let defEngine = defaultEngine(forType: .standard)
+@@ -183,23 +195,23 @@ public class SearchEngines {
+   /// Updates selected default engine, order of remaining search engines remains intact.
+   func updateDefaultEngine(_ engine: String, forType type: DefaultEngineType) {
+     let originalEngine = defaultEngine(forType: type)
+-    type.option.value = engine
++    setPreference(type.option, engine)
+     if type == .standard {
+-      Preferences.Search.userPickedDSEName.value = engine
++      setPreference(Preferences.Search.userPickedDSEName, engine)
+     } else {
+-      Preferences.Search.userPickedPrivateDSEName.value = engine
++      setPreference(Preferences.Search.userPickedPrivateDSEName, engine)
+     }
+ 
+     // The default engine is always enabled.
+     guard let newDefaultEngine = defaultEngine(forType: type) else {
+       return
+     }
+-    QuickSearchItemID(engine: newDefaultEngine).setQuickSearchEnabled(true)
++    QuickSearchItemID(engine: newDefaultEngine).setQuickSearchEnabled(true, profile: mobileProfile)
+ 
+     // When re-sorting engines only look at default search for standard browsing.
+     if type == .standard {
+       // Make sure we don't alter the private mode's default since it relies on order when its not set
+-      if Preferences.Search.defaultPrivateEngineName.value == nil,
++      if preference(Preferences.Search.defaultPrivateEngineName) == nil,
+         let firstEngine = orderedEngines.first
+       {
+         // So set the default engine for private mode to whatever the default was before we changed the standard
+@@ -230,33 +242,33 @@ public class SearchEngines {
+   /// for search settings; quick search keeps its own order in `quick-search.order`.
+   var orderedEngines: [OpenSearchEngine] = [] {
+     didSet {
+-      Preferences.Search.orderedEngines.value = self.orderedEngines.map { $0.shortName }
++      setPreference(Preferences.Search.orderedEngines, self.orderedEngines.map { $0.shortName })
+     }
+   }
+ 
+   var shouldShowSearchSuggestionsOptIn: Bool {
+-    get { return Preferences.Search.shouldShowSuggestionsOptIn.value }
+-    set { Preferences.Search.shouldShowSuggestionsOptIn.value = newValue }
++    get { return preference(Preferences.Search.shouldShowSuggestionsOptIn) }
++    set { setPreference(Preferences.Search.shouldShowSuggestionsOptIn, newValue) }
+   }
+ 
+   var shouldShowSearchSuggestions: Bool {
+-    get { return Preferences.Search.showSuggestions.value }
+-    set { Preferences.Search.showSuggestions.value = newValue }
++    get { return preference(Preferences.Search.showSuggestions) }
++    set { setPreference(Preferences.Search.showSuggestions, newValue) }
+   }
+ 
+   var shouldShowRecentSearchesOptIn: Bool {
+-    get { return Preferences.Search.shouldShowRecentSearchesOptIn.value }
+-    set { Preferences.Search.shouldShowRecentSearchesOptIn.value = newValue }
++    get { return preference(Preferences.Search.shouldShowRecentSearchesOptIn) }
++    set { setPreference(Preferences.Search.shouldShowRecentSearchesOptIn, newValue) }
+   }
+ 
+   var shouldShowRecentSearches: Bool {
+-    get { return Preferences.Search.shouldShowRecentSearches.value }
+-    set { Preferences.Search.shouldShowRecentSearches.value = newValue }
++    get { return preference(Preferences.Search.shouldShowRecentSearches) }
++    set { setPreference(Preferences.Search.shouldShowRecentSearches, newValue) }
+   }
+ 
+   var shouldShowBrowserSuggestions: Bool {
+-    get { return Preferences.Search.showBrowserSuggestions.value }
+-    set { Preferences.Search.showBrowserSuggestions.value = newValue }
++    get { return preference(Preferences.Search.showBrowserSuggestions) }
++    set { setPreference(Preferences.Search.showBrowserSuggestions, newValue) }
+   }
+ 
+   func deleteCustomEngine(_ engine: OpenSearchEngine) async throws {
+@@ -273,7 +285,7 @@ public class SearchEngines {
+     }
+ 
+     orderedEngines = await getOrderedEngines()
+-    QuickSearchItemID(engine: engine).removeQuickSearchState()
++    QuickSearchItemID(engine: engine).removeQuickSearchState(profile: mobileProfile)
+   }
+ 
+   /// Adds an engine to the front of the search engines list.
+@@ -291,7 +303,7 @@ public class SearchEngines {
+       throw SearchEngineError.failedToSave
+     }
+ 
+-    QuickSearchItemID(engine: engine).moveToFrontOfQuickSearchOrder()
++    QuickSearchItemID(engine: engine).moveToFrontOfQuickSearchOrder(profile: mobileProfile)
+   }
+ 
+   /// Edits an engine which was already in the list
+@@ -316,7 +328,7 @@ public class SearchEngines {
+       throw SearchEngineError.failedToSave
+     }
+     QuickSearchItemID(engine: engine).rekeyQuickSearchState(
+-      to: QuickSearchItemID(engine: newEngine)
++      to: QuickSearchItemID(engine: newEngine), profile: mobileProfile
+     )
+   }
+ 
+@@ -325,6 +337,9 @@ public class SearchEngines {
    }
  
    fileprivate func customEngineFilePath() -> String {
@@ -554,6 +808,55 @@ index 1d6284a1..bce6b763 100644
      guard
        let profilePath = FileManager.default.containerURL(
          forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
+@@ -432,7 +447,7 @@ public class SearchEngines {
+   fileprivate func getOrderedEngines() async -> [OpenSearchEngine] {
+     let selectedSearchEngines = [
+       Preferences.Search.defaultEngineName, Preferences.Search.defaultPrivateEngineName,
+-    ].compactMap { $0.value }
++    ].compactMap { preference($0) }
+     let unorderedEngines =
+       await SearchEngines.getUnorderedBundledEngines(
+         for: selectedSearchEngines,
+@@ -441,7 +456,7 @@ public class SearchEngines {
+       ) + customEngines
+ 
+     // might not work to change the default.
+-    guard let orderedEngineNames = Preferences.Search.orderedEngines.value else {
++    guard let orderedEngineNames = preference(Preferences.Search.orderedEngines) else {
+       // We haven't persisted the engine order, so return whatever order we got from disk.
+       return unorderedEngines
+     }
+@@ -562,7 +577,7 @@ public class SearchEngines {
+   }
+ 
+   func migrateQuickSearchIfNeeded(engines: [OpenSearchEngine]) {
+-    guard Preferences.Search.quickSearchOrder.value == nil,
++    guard preference(Preferences.Search.quickSearchOrder) == nil,
+       !engines.isEmpty
+     else { return }
+ 
+@@ -575,12 +590,15 @@ public class SearchEngines {
+       idsByShortName[engine.shortName] = QuickSearchItemID(engine: engine)
+     }
+ 
+-    let legacyOrder = Preferences.Search.orderedEngines.value ?? engines.map(\.shortName)
+-    Preferences.Search.quickSearchOrder.value =
+-      legacyOrder.compactMap { idsByShortName[$0]?.rawValue }
++    let legacyOrder = preference(Preferences.Search.orderedEngines) ?? engines.map(\.shortName)
++    setPreference(
++      Preferences.Search.quickSearchOrder, legacyOrder.compactMap { idsByShortName[$0]?.rawValue }
++    )
+ 
+-    Preferences.Search.quickSearchDisabled.value =
+-      (Preferences.Search.disabledEngines.value ?? [])
+-      .compactMap { idsByShortName[$0]?.rawValue }
++    setPreference(
++      Preferences.Search.quickSearchDisabled,
++      (preference(Preferences.Search.disabledEngines) ?? [])
++        .compactMap { idsByShortName[$0]?.rawValue }
++    )
+   }
+ }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 index 74619850..68e18bd2 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
@@ -2491,10 +2794,10 @@ index 3c505ec6..ac19bd74 100644
        all(where: predicate, context: context)?.forEach {
          context.delete($0)
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
-index 3a3f2623..7a6e3034 100644
+index 3a3f2623..ba02a242 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift
 +++ b/ios/brave-ios/Sources/Preferences/Preferences.swift
-@@ -12,13 +12,96 @@ import os.log
+@@ -12,13 +12,110 @@ import os.log
  /// Properties in this object should be of the the type `Option` with the object which is being
  /// stored to automatically interact with `UserDefaults`
  public class Preferences {
@@ -2505,10 +2808,12 @@ index 3a3f2623..7a6e3034 100644
 +  /// The original app group holds install-wide settings, including the browser lock.
 +  public static let applicationContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
 +
++  private static let initialProfile = BrowserProfileSession.current
 +  private static var profileContainer: UserDefaults = {
-+    guard let suite = BrowserProfileSession.current.defaultsSuite else { return applicationContainer }
++    guard let suite = initialProfile.defaultsSuite else { return applicationContainer }
 +    return UserDefaults(suiteName: suite)!
 +  }()
++  private static var boundProfileID = initialProfile.id
 +
 +  private static let profileLock = NSLock()
 +  private static let profileTransitionLock = NSRecursiveLock()
@@ -2525,6 +2830,17 @@ index 3a3f2623..7a6e3034 100644
 +    profileLock.lock()
 +    defer { profileLock.unlock() }
 +    return profileContainer
++  }
++
++  fileprivate static func withProfileBinding<T>(
++    _ action: (UUID?) throws -> T
++  ) rethrows -> T {
++    profileTransitionLock.lock()
++    defer { profileTransitionLock.unlock() }
++    profileLock.lock()
++    let id = boundProfileID
++    profileLock.unlock()
++    return try action(id)
 +  }
 +
 +  fileprivate static func registerProfileBinding(
@@ -2563,7 +2879,7 @@ index 3a3f2623..7a6e3034 100644
 +    let container: UserDefaults
 +    if let suite = profile.defaultsSuite {
 +      guard let defaults = UserDefaults(suiteName: suite) else {
-+        throw ProfileBindingError.suiteUnavailable
++        throw Preferences.ProfileBindingError.suiteUnavailable
 +      }
 +      container = defaults
 +    } else {
@@ -2571,6 +2887,7 @@ index 3a3f2623..7a6e3034 100644
 +    }
 +    profileLock.lock()
 +    profileContainer = container
++    boundProfileID = profile.id
 +    let bindings = profileBindings
 +    profileLock.unlock()
 +
@@ -2595,7 +2912,7 @@ index 3a3f2623..7a6e3034 100644
  @objc public protocol PreferencesObserver: AnyObject {
    /// A preference value was changed for some given preference key
    func preferencesDidChange(for key: String)
-@@ -30,30 +113,55 @@ extension Preferences {
+@@ -30,30 +127,91 @@ extension Preferences {
    ///
    /// `ValueType` defines the type of value that will stored in the UserDefaults object
    public class Option<ValueType: Equatable>: ObservableObject {
@@ -2657,10 +2974,46 @@ index 3a3f2623..7a6e3034 100644
 +    public func read(in container: UserDefaults?) -> ValueType {
 +      guard let container else { return defaultValue }
 +      return readPreferenceValue(container, key)
++    }
++
++    private func container(for profile: MobileProfile) throws -> UserDefaults {
++      if !isProfileScoped { return container }
++      guard let suite = profile.defaultsSuite else { return Preferences.applicationContainer }
++      guard let target = UserDefaults(suiteName: suite) else {
++        throw Preferences.ProfileBindingError.suiteUnavailable
++      }
++      return target
++    }
++
++    /// Reads a profile's value even while a different profile is visible.
++    public func read(for profile: MobileProfile) throws -> ValueType {
++      try Preferences.withProfileBinding { boundID in
++        if !isProfileScoped
++          || (profile.id == boundID && profile.id == BrowserProfileSession.current.id)
++        {
++          return value
++        }
++        return readPreferenceValue(try container(for: profile), key)
++      }
++    }
++
++    /// Writes to the owning profile without rebinding the visible option.
++    public func write(_ newValue: ValueType, for profile: MobileProfile) throws {
++      try Preferences.withProfileBinding { boundID in
++        if !isProfileScoped
++          || (profile.id == boundID && profile.id == BrowserProfileSession.current.id)
++        {
++          value = newValue
++        } else {
++          let target = try container(for: profile)
++          writePreferenceValue(target, key, newValue)
++          target.synchronize()
++        }
++      }
      }
      /// The key used for getting/setting the value in `UserDefaults`
      public let key: String
-@@ -70,14 +178,40 @@ extension Preferences {
+@@ -70,14 +228,40 @@ extension Preferences {
        key: String,
        initialValue: ValueType,
        defaultValue: ValueType,
@@ -2702,7 +3055,7 @@ index 3a3f2623..7a6e3034 100644
      }
    }
  }
-@@ -87,14 +221,19 @@ extension Preferences.Option {
+@@ -87,14 +271,19 @@ extension Preferences.Option {
    private convenience init(
      key: String,
      defaultValue: ValueType,
@@ -2726,7 +3079,7 @@ index 3a3f2623..7a6e3034 100644
        writePreferenceValue: { $0.set($2, forKey: $1) }
      )
    }
-@@ -102,7 +241,7 @@ extension Preferences.Option {
+@@ -102,7 +291,7 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -2735,7 +3088,7 @@ index 3a3f2623..7a6e3034 100644
    ) where ValueType: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -110,7 +249,7 @@ extension Preferences.Option {
+@@ -110,7 +299,7 @@ extension Preferences.Option {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2744,7 +3097,7 @@ index 3a3f2623..7a6e3034 100644
    ) where V: UserDefaultsEncodable, ValueType == [V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -118,7 +257,7 @@ extension Preferences.Option {
+@@ -118,7 +307,7 @@ extension Preferences.Option {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -2753,7 +3106,7 @@ index 3a3f2623..7a6e3034 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -129,14 +268,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -129,14 +318,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    private convenience init<V>(
      key: String,
      defaultValue: ValueType,
@@ -2777,7 +3130,7 @@ index 3a3f2623..7a6e3034 100644
        writePreferenceValue: { container, key, value in
          if let value = value {
            container.set(value, forKey: key)
-@@ -150,7 +294,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -150,7 +344,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2786,7 +3139,7 @@ index 3a3f2623..7a6e3034 100644
    ) where ValueType == V?, V: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -158,7 +302,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -158,7 +352,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2795,7 +3148,7 @@ index 3a3f2623..7a6e3034 100644
    ) where V: UserDefaultsEncodable, ValueType == [V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -166,7 +310,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -166,7 +360,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -2804,7 +3157,7 @@ index 3a3f2623..7a6e3034 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -177,9 +321,10 @@ extension Preferences.Option {
+@@ -177,9 +371,10 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -2817,7 +3170,7 @@ index 3a3f2623..7a6e3034 100644
        if let rawValue = (container.value(forKey: key) as? ValueType.RawValue) {
          if let value = ValueType(rawValue: rawValue) {
            return value
-@@ -190,12 +335,14 @@ extension Preferences.Option {
+@@ -190,12 +385,14 @@ extension Preferences.Option {
          }
        }
        return `default`
@@ -2835,7 +3188,7 @@ index 3a3f2623..7a6e3034 100644
        writePreferenceValue: { $0.setValue($2.rawValue, forKey: $1) }
      )
    }
-@@ -205,19 +352,22 @@ extension Preferences.Option {
+@@ -205,19 +402,22 @@ extension Preferences.Option {
    public convenience init<R>(
      key: String,
      default: ValueType,
