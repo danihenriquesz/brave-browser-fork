@@ -1,0 +1,93 @@
+diff --git a/android/BUILD.gn b/android/BUILD.gn
+index db4e9407..d952b437 100644
+--- a/android/BUILD.gn
++++ b/android/BUILD.gn
+@@ -679,6 +679,7 @@ android_resources("java_resources") {
+     "java/brave-res/values-h765dp/dimens.xml",
+     "java/brave-res/values-h820dp/dimens.xml",
+     "java/brave-res/values-land/refs.xml",
++    "java/brave-res/values-pt/mobile_profiles.xml",
+     "java/brave-res/values-sw600dp/brave_styles.xml",
+     "java/brave-res/values-sw600dp/dimens.xml",
+     "java/brave-res/values-sw600dp/refs.xml",
+@@ -688,6 +689,7 @@ android_resources("java_resources") {
+     "java/brave-res/values/brave_ids.xml",
+     "java/brave-res/values/brave_styles.xml",
+     "java/brave-res/values/dimens.xml",
++    "java/brave-res/values/mobile_profiles.xml",
+     "java/brave-res/values/shimmer_attrs.xml",
+     "java/brave-res/xml/autofill_service_configuration.xml",
+     "java/brave-res/xml/background_images_preferences.xml",
+diff --git a/android/brave_java_sources.gni b/android/brave_java_sources.gni
+index 4b2bfc1b..c6a50cf9 100644
+--- a/android/brave_java_sources.gni
++++ b/android/brave_java_sources.gni
+@@ -354,6 +354,7 @@ brave_java_sources = [
+   "../../brave/android/java/org/chromium/chrome/browser/settings/BraveLicensePreference.java",
+   "../../brave/android/java/org/chromium/chrome/browser/settings/BraveLicensePreferences.java",
+   "../../brave/android/java/org/chromium/chrome/browser/settings/BraveMainPreferencesBase.java",
++  "../../brave/android/java/org/chromium/chrome/browser/settings/BraveMobileProfilesDialog.java",
+   "../../brave/android/java/org/chromium/chrome/browser/settings/BraveNewsPreferencesDataListener.java",
+   "../../brave/android/java/org/chromium/chrome/browser/settings/BraveNewsPreferencesDetails.java",
+   "../../brave/android/java/org/chromium/chrome/browser/settings/BraveNewsPreferencesListener.java",
+@@ -556,7 +557,9 @@ brave_browser_ui_android_toolbar_sources = [
+ brave_java_base_sources = [
+   "//brave/android/java/org/chromium/base/BraveCommandLineInitUtil.java",
+   "//brave/android/java/org/chromium/base/BraveFeatureList.java",
++  "//brave/android/java/org/chromium/base/BraveMobileProfiles.java",
+   "//brave/android/java/org/chromium/base/BravePreferenceKeys.java",
++  "//brave/android/java/org/chromium/base/BraveProfileCatalog.java",
+   "//brave/android/java/org/chromium/base/BraveReflectionUtil.java",
+   "//brave/android/java/org/chromium/base/BraveUrlConstants.java",
+   "//brave/android/java/org/chromium/base/process_launcher/BraveForegroundBindRetry.java",
+diff --git a/android/java/brave-res/xml/brave_main_preferences.xml b/android/java/brave-res/xml/brave_main_preferences.xml
+index e3599aed..961a2600 100644
+--- a/android/java/brave-res/xml/brave_main_preferences.xml
++++ b/android/java/brave-res/xml/brave_main_preferences.xml
+@@ -15,6 +15,11 @@
+     <org.chromium.components.browser_ui.settings.ChromeBasePreference
+         android:key="email_aliases"
+         android:title="@string/settings_email_aliases_row_title"/>
++    <org.chromium.components.browser_ui.settings.ChromeBasePreference
++        android:key="brave_mobile_profiles"
++        android:icon="@drawable/ic_user_picture"
++        android:title="@string/brave_mobile_profiles"
++        android:persistent="false"/>
+     <PreferenceCategory
+         android:key="features_section"
+         android:order="2"
+diff --git a/android/java/org/chromium/chrome/browser/settings/BraveMainPreferencesBase.java b/android/java/org/chromium/chrome/browser/settings/BraveMainPreferencesBase.java
+index 5f97fcf4..9689fd5b 100644
+--- a/android/java/org/chromium/chrome/browser/settings/BraveMainPreferencesBase.java
++++ b/android/java/org/chromium/chrome/browser/settings/BraveMainPreferencesBase.java
+@@ -164,6 +164,10 @@ public abstract class BraveMainPreferencesBase extends BravePreferenceFragment
+         overrideChromiumPreferences();
+         initRateBrave();
+         setPreferenceListeners();
++        Preference profiles = findPreference("brave_mobile_profiles");
++        if (profiles != null) {
++            BraveMobileProfilesDialog.bind(this, profiles);
++        }
+         notificationClick();
+     }
+ 
+@@ -357,6 +361,7 @@ public abstract class BraveMainPreferencesBase extends BravePreferenceFragment
+             removePreferenceIfPresent(BraveAccountSectionController.PREF_BRAVE_ACCOUNT);
+         }
+ 
++        setPreferenceOrder("brave_mobile_profiles", ++braveAccountSectionOrder);
+         int featuresSectionOrder = braveAccountSectionOrder;
+         setPreferenceOrder(PREF_FEATURES_SECTION, ++featuresSectionOrder);
+ 
+diff --git a/android/nala/icons.gni b/android/nala/icons.gni
+index 6e0988cc..6f36c5b4 100644
+--- a/android/nala/icons.gni
++++ b/android/nala/icons.gni
+@@ -474,6 +474,7 @@ nala_icons = [
+   "ic_themes.xml",
+   "ic_trash.xml",
+   "ic_tune.xml",
++  "ic_user_picture.xml",
+   "ic_widget_generic.xml",
+   "ic_widget_search2.xml",
+   "ic_window_tab_close.xml",

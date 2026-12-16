@@ -1,0 +1,69 @@
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java b/chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java
+index 30262a90751fa8b9002a117c04ffb883418bacf0..bcc8d2553a7d5754350ba1de68c69a0015924ee0 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java
+@@ -9,6 +9,7 @@ import android.app.Application;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.SharedPreferences;
+ import android.content.pm.PackageInfo;
+ import android.content.pm.PackageManager;
+ import android.content.res.Configuration;
+@@ -21,6 +22,7 @@ import androidx.annotation.VisibleForTesting;
+ 
+ import org.chromium.base.ApplicationState;
+ import org.chromium.base.ApplicationStatus;
++import org.chromium.base.BraveMobileProfiles;
+ import org.chromium.base.BundleUtils;
+ import org.chromium.base.CommandLineInitUtil;
+ import org.chromium.base.ContextUtils;
+@@ -53,6 +55,7 @@ import org.chromium.components.crash.PureJavaExceptionHandler.JavaExceptionRepor
+ import org.chromium.components.module_installer.util.ModuleUtil;
+ import org.chromium.components.policy.PolicyCache;
+ 
++import java.io.File;
+ import java.nio.charset.StandardCharsets;
+ import java.util.function.Supplier;
+ 
+@@ -132,6 +135,30 @@ public class SplitCompatApplication extends Application {
+         super.startActivity(intent, options);
+     }
+ 
++    // PathUtils uses getDir for Chrome and textures. Legacy tab persistence uses it too.
++    @Override
++    public File getDir(String name, int mode) {
++        File scoped = BraveMobileProfiles.directory("app_" + name);
++        return scoped != null ? scoped : super.getDir(name, mode);
++    }
++
++    @Override
++    public File getCacheDir() {
++        File scoped = BraveMobileProfiles.directory("cache");
++        return scoped != null ? scoped : super.getCacheDir();
++    }
++
++    @Override
++    public File getFilesDir() {
++        File scoped = BraveMobileProfiles.directory("files");
++        return scoped != null ? scoped : super.getFilesDir();
++    }
++
++    @Override
++    public SharedPreferences getSharedPreferences(String name, int mode) {
++        return super.getSharedPreferences(BraveMobileProfiles.preferencesName(this, name), mode);
++    }
++
+     // Called by the framework for ALL processes. Runs before ContentProviders are created.
+     // Quirk: context.getApplicationContext() returns null during this method.
+     @Override
+@@ -154,6 +181,9 @@ public class SplitCompatApplication extends Application {
+             }
+         }
+ 
++        if (isBrowserProcess) {
++            BraveMobileProfiles.initialize(context);
++        }
+         super.attachBaseContext(context);
+         // Perform initialization of globals common to all processes.
+         ContextUtils.initApplicationContext(this);

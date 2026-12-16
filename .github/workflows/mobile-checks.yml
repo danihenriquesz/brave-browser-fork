@@ -10,20 +10,30 @@ permissions:
   contents: read
 jobs:
   profiles:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check iOS build environment
-        run: |
-          xcodebuild -version
-          xcodebuild -showsdks
-          ls -d /Applications/Xcode*.app
-          df -h .
       - name: Test profile data and persistence
         run: |
           swiftc mobile/overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift \
             mobile/tests/ProfileTests.swift -o "$RUNNER_TEMP/profiles"
           "$RUNNER_TEMP/profiles"
+      - name: Test Android profile storage and selection
+        run: |
+          javac -d "$RUNNER_TEMP/classes" \
+            mobile/overlay/android/java/org/chromium/base/BraveProfileCatalog.java \
+            mobile/tests/ProfileTests.java
+          java -ea -cp "$RUNNER_TEMP/classes" ProfileTests
+      - name: Check both overlays against the pinned source
+        run: |
+          git clone --depth 1 --filter=blob:none --no-checkout --branch v1.103.44 \
+            https://github.com/brave/brave-core.git "$RUNNER_TEMP/src/brave"
+          core="$RUNNER_TEMP/src/brave"
+          sed -n 's|^--- a/|/|p' mobile/patches/*.patch | git -C "$core" sparse-checkout set --no-cone --stdin
+          git -C "$core" checkout --quiet HEAD
+          python3 mobile/prepare.py ios "$core"
+          python3 mobile/prepare.py android "$core"
+          find "$core/ios" -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse

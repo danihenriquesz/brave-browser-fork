@@ -1,0 +1,40 @@
+#!/bin/bash
+# Build the arm64 device app on macOS, with a separate, clean output directory.
+set -euo pipefail
+mobile="$(cd "$(dirname "$0")" && pwd)"
+root="${1:?Pass an empty build directory}"
+mkdir -p "$root"
+root="$(cd "$root" && pwd)"
+if [[ -e "$root/src" || -e "$root/Payload" || -e "$root/Brave-Profiles.ipa" ]]; then
+  echo "Use a fresh build directory to avoid mixing revisions." >&2
+  exit 1
+fi
+xcodebuild -version
+xcrun --sdk iphoneos --show-sdk-version
+node --version
+pnpm --version
+df -h "$root"
+python3 "$mobile/prepare.py" ios "$root/src/brave"
+cd "$root/src/brave"
+export PATH="$PWD/vendor/depot_tools:$PATH"
+pnpm run init --target_os=ios --no-history
+df -h .
+# Run the official pre-action explicitly. Xcode can otherwise ignore a failed pre-action.
+python3 ios/brave-ios/scripts/scheme_preaction.py --platform_name iphoneos --configuration Release
+test -d ../out/ios_current_link/BraveCore.xcframework
+test -f ../out/ios_current_link/args.xcconfig
+xcodebuild -project ios/brave-ios/App/Client.xcodeproj \
+  -scheme 'Release (No Core)' -configuration Release -sdk iphoneos \
+  -destination 'generic/platform=iOS' -derivedDataPath "$root/DerivedData" \
+  -archivePath "$root/Brave.xcarchive" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+  CODE_SIGN_IDENTITY='' DEVELOPMENT_TEAM='' BASE_BUNDLE_ID=io.github.danihenriquesz.brave \
+  COMPILER_INDEX_STORE_ENABLE=NO archive
+cd "$root"
+app=Brave.xcarchive/Products/Applications/Client.app
+test -s "$app/Client"
+xcrun lipo -verify_arch arm64 "$app/Client"
+xcrun vtool -show-build "$app/Client" | grep -Eq 'platform[[:space:]]+IOS$'
+mkdir Payload
+ditto "$app" Payload/Client.app
+/usr/bin/zip -qy -r Brave-Profiles.ipa Payload
+python3 "$mobile/verify-ipa.py" Brave-Profiles.ipa

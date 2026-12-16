@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="brave_mobile_profiles">Profiles</string>
+    <string name="brave_mobile_personal">Personal</string>
+    <string name="brave_mobile_active">%1$s (active)</string>
+    <string name="brave_mobile_create">Add profile</string>
+    <string name="brave_mobile_switch">Switch and restart</string>
+    <string name="brave_mobile_rename">Rename</string>
+    <string name="brave_mobile_name">Profile name</string>
+    <string name="brave_mobile_invalid">Use a unique name between 1 and 40 characters.</string>
+    <string name="brave_mobile_delete">Delete profile</string>
+    <string name="brave_mobile_confirm">Delete “%1$s” and its local browsing data, including any unsynced data? This cannot be undone. Back up wallet recovery phrases first.</string>
+    <string name="brave_mobile_failed">Could not complete the profile operation. Check your device storage.</string>
+    <string name="brave_mobile_help">Switching restarts Brave in all windows. Tabs, bookmarks, history and site data belong to each profile. Downloads and system services are shared. Profiles do not lock access.</string>
+</resources>

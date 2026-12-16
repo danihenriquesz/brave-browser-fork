@@ -1,0 +1,79 @@
+name: Build Brave Profiles for iOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'mobile/release-version'
+permissions:
+  contents: read
+concurrency:
+  group: brave-profiles-ios-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master' && github.repository == 'danihenriquesz/brave-browser-fork'
+    runs-on: ${{ vars.BRAVE_IOS_RUNNER || 'xcode-27' }}
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Select Xcode 27.2 and test profile persistence
+        run: |
+          if [[ -d /Applications/Xcode_27.2.app && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
+            sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
+          fi
+          xcodebuild -version
+          df -h .
+          swiftc mobile/overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift \
+            mobile/tests/ProfileTests.swift -o "$RUNNER_TEMP/test-profiles"
+          "$RUNNER_TEMP/test-profiles"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - name: Install Brave build tools
+        run: npm install --global pnpm@11.28.11
+      - name: Compile BraveCore and archive the iOS app
+        run: mobile/build-ios.sh "$RUNNER_TEMP/brave-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: brave-ipa
+          path: ${{ runner.temp }}/brave-${{ github.run_id }}-${{ github.run_attempt }}/Brave-Profiles.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - name: Show final disk usage
+        if: always()
+        run: df -h .
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: brave-ipa
+          path: output
+      - name: Publish only the validated IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ipa=output/Brave-Profiles.ipa
+          python3 mobile/verify-ipa.py "$ipa"
+          tag="$(cat mobile/release-version)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-profiles\.[0-9]+$ ]]
+          gh release create "$tag" "$ipa" --draft --target "$GITHUB_SHA" \
+            --title "Brave Profiles · $tag" \
+            --notes "Versão independente para iPhone e iPad. IPA sem assinatura para sideload. Em Definições → Perfis, seleciona um perfil, fecha o Brave por completo e volta a abri-lo. As transferências e os serviços do sistema são partilhados."
+          test "$(gh release view "$tag" --json assets --jq '.assets | length')" = 1
+          test "$(gh release view "$tag" --json assets --jq '.assets[0].name')" = 'Brave-Profiles.ipa'
+          gh release edit "$tag" --draft=false

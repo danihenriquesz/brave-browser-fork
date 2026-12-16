@@ -1,0 +1,386 @@
+diff --git a/ios/app/brave_core_main.h b/ios/app/brave_core_main.h
+index 94cf0c4e..99434402 100644
+--- a/ios/app/brave_core_main.h
++++ b/ios/app/brave_core_main.h
+@@ -68,6 +68,11 @@ OBJC_EXPORT
+ 
+ @property(readonly, nullable) BraveProfileController* profileController;
+ - (void)loadDefaultProfile:(void (^)(BraveProfileController*))completionHandler;
++- (void)loadProfileWithIdentifier:(nullable NSUUID*)identifier
++                completionHandler:(void (^)(BraveProfileController*))completionHandler
++    NS_SWIFT_NAME(loadProfile(identifier:completionHandler:));
+++ (BOOL)removeMobileProfileWithIdentifier:(NSUUID*)identifier
++    NS_SWIFT_NAME(removeMobileProfile(_:));
+ 
+ /// Sets up bundle path overrides and initializes ICU from the BraveCore bundle
+ /// without setting up a BraveCoreMain instance.
+diff --git a/ios/app/brave_core_main.mm b/ios/app/brave_core_main.mm
+index 06d47015..bdce1592 100644
+--- a/ios/app/brave_core_main.mm
++++ b/ios/app/brave_core_main.mm
+@@ -306,14 +306,35 @@ static bool CustomLogHandler(int severity,
+ 
+ - (void)loadDefaultProfile:
+     (void (^)(BraveProfileController*))completionHandler {
+-  // Initialize and set the main browser state.
++  [self loadProfileWithIdentifier:nil completionHandler:completionHandler];
++}
++
+++ (BOOL)removeMobileProfileWithIdentifier:(NSUUID*)identifier {
++  auto* manager = GetApplicationContext()->GetProfileManager();
++  const std::string name = base::SysNSStringToUTF8(identifier.UUIDString.lowercaseString);
++  if (!manager || manager->GetProfileWithName(name)) {
++    return NO;
++  }
++  if (manager->HasProfileWithName(name)) {
++    if (!manager->CanDeleteProfileWithName(name)) {
++      return NO;
++    }
++    manager->MarkProfileForDeletion(name);
++  }
++  if (manager->IsProfileMarkedForDeletion(name)) {
++    manager->PurgeProfilesMarkedForDeletion(base::BindOnce([] {}));
++  }
++  return YES;
++}
++
++- (void)loadProfileWithIdentifier:(NSUUID*)identifier
++                completionHandler:(void (^)(BraveProfileController*))completionHandler {
+   auto* localState = GetApplicationContext()->GetLocalState();
+   auto* profileManager = GetApplicationContext()->GetProfileManager();
+-  std::string profileName =
+-      "Default";  // kIOSChromeInitialProfile which is now removed
+-  // Set this as the last used profile always so that its saved for the future
+-  // where we may have multiple profile support and need to read it from local
+-  // state before creating the profile
++  // UUID names are also Chromium's WebKit storage IDs. Never accept a display name.
++  const std::string profileName =
++      identifier ? base::SysNSStringToUTF8(identifier.UUIDString.lowercaseString)
++                 : "Default";
+   localState->SetString(prefs::kLastUsedProfile, profileName);
+   profileManager->CreateProfileAsync(
+       profileName, base::BindOnce(^(ScopedProfileKeepAliveIOS keep_alive) {
+diff --git a/ios/brave-ios/App/iOS/Delegates/AppState.swift b/ios/brave-ios/App/iOS/Delegates/AppState.swift
+index 8519515b..02895133 100644
+--- a/ios/brave-ios/App/iOS/Delegates/AppState.swift
++++ b/ios/brave-ios/App/iOS/Delegates/AppState.swift
+@@ -135,7 +135,7 @@ public class AppState {
+     case terminating
+   }
+ 
+-  /// Loads BraveCore's default profile at most once, even when requested concurrently by multiple scenes
++  /// Loads the profile selected at launch at most once, even when requested concurrently by multiple scenes
+   public final class DefaultProfileLoader {
+     private var task: Task<BraveProfileController, Never>?
+ 
+@@ -148,7 +148,7 @@ public class AppState {
+         return await task.value
+       }
+       let task = Task {
+-        await braveCore.loadDefaultProfile()
++        await braveCore.loadProfile(identifier: BrowserProfileSession.current.id)
+       }
+       self.task = task
+       defer { self.task = nil }
+diff --git a/ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift b/ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift
+index 0dfa3bcb..3580ede8 100644
+--- a/ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift
++++ b/ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift
+@@ -110,8 +110,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+   static var shouldHandleUrpLookup = false
+   static var shouldHandleInstallAttributionFetch = false
+ 
+-  // We currently only load a single (default) profile, so no need to create multiple states per
+-  // window/scene created.
++  // All windows share the profile chosen at process launch.
+   private static var profileState: ProfileState?
+ 
+   private var cancellables: Set<AnyCancellable> = []
+@@ -128,7 +127,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+ 
+     let conditions = scene.activationConditions
+     conditions.canActivateForTargetContentIdentifierPredicate = NSPredicate(value: true)
+-    if let windowId = session.userInfo?["WindowID"] as? String {
++    if let windowId = BrowserState.getWindowId(from: session) {
+       let preferPredicate = NSPredicate(format: "self == %@", windowId)
+       conditions.prefersToActivateForTargetContentIdentifierPredicate = preferPredicate
+     }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
+index 1d6284a1..7412e772 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
+@@ -325,6 +325,9 @@ public class SearchEngines {
+   }
+ 
+   fileprivate func customEngineFilePath() -> String {
++    if let url = BrowserProfileSession.current.searchEnginesURL {
++      return url.path
++    }
+     guard
+       let profilePath = FileManager.default.containerURL(
+         forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
+index 74619850..996d67dd 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
+@@ -322,7 +322,7 @@ class TabManager: NSObject {
+       "Creating a web view configuration with this flag enabled is not valid"
+     )
+     let configuration: WKWebViewConfiguration = .init()
+-    configuration.websiteDataStore = isPrivate ? sharedNonPersistentStore() : .default()
++    configuration.websiteDataStore = isPrivate ? sharedNonPersistentStore() : .activeProfileStore
+     configuration.userContentController = WKUserContentController()
+     configuration.prepareBraveConfiguration()
+     return configuration
+@@ -832,7 +832,7 @@ class TabManager: NSObject {
+       }
+ 
+       // iterate over WKWebsiteDataStore data records
+-      let dataRecords = await WKWebsiteDataStore.default().dataRecords(
++      let dataRecords = await WKWebsiteDataStore.activeProfileStore.dataRecords(
+         ofTypes: WKWebsiteDataStore.allWebsiteDataTypesIncludingPrivate()
+       )
+       for record in dataRecords {
+@@ -1141,7 +1141,7 @@ class TabManager: NSObject {
+     let baseDomains = Set(urls.compactMap { $0.baseDomain })
+     guard !baseDomains.isEmpty else { return }
+ 
+-    let dataStore = dataStore ?? WKWebsiteDataStore.default()
++    let dataStore = dataStore ?? WKWebsiteDataStore.activeProfileStore
+     // Delete 1P data records
+     await dataStore.deleteDataRecords(
+       forDomains: baseDomains
+@@ -2024,6 +2024,13 @@ extension WKWebViewConfiguration {
+ }
+ 
+ extension WKWebsiteDataStore {
++  // Match Chromium's lowercase UUID profile name, even on the legacy WebView path.
++  static let activeProfileStore: WKWebsiteDataStore = {
++    guard let id = BrowserProfileSession.current.id else { return .default() }
++    return WKWebsiteDataStore(forIdentifier: id)
++  }()
++
++
+   @MainActor fileprivate func deleteDataRecords(forDomain domain: String) async {
+     await deleteDataRecords(forDomains: Set([domain]))
+   }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift
+index 32c0735c..e6b3fc98 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift
+@@ -61,7 +61,7 @@ struct BraveSearchDebugMenu: View {
+         "safesearch.brave.com", "safesearch.brave.software",
+         "safesearch.bravesoftware.com", "search-dev-local.brave.com",
+       ]
+-    WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
++    WKWebsiteDataStore.activeProfileStore.httpCookieStore.getAllCookies { cookies in
+       self.cookies = cookies.filter {
+         eligibleDomains.contains($0.domain)
+       }
+@@ -70,7 +70,7 @@ struct BraveSearchDebugMenu: View {
+ 
+     let eligibleStorageDomains =
+       ["brave.com", "bravesoftware.com", "brave.software"]
+-    WKWebsiteDataStore.default()
++    WKWebsiteDataStore.activeProfileStore
+       .fetchDataRecords(
+         ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+         completionHandler: { records in
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
+index 068be3b6..ae2d6bdc 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
+@@ -53,7 +53,7 @@ class CookiesAndCacheClearable: Clearable {
+     UserDefaults.standard.synchronize()
+     // need event loop to run to autorelease UIWebViews fully
+     try await Task.sleep(nanoseconds: NSEC_PER_MSEC * 100)
+-    await WKWebsiteDataStore.default().removeData(
++    await WKWebsiteDataStore.activeProfileStore.removeData(
+       ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+       modifiedSince: Date(timeIntervalSinceReferenceDate: 0)
+     )
+@@ -84,7 +84,7 @@ class CacheClearable: Clearable {
+       WKWebsiteDataTypeMemoryCache,
+       WKWebsiteDataTypeFetchCache,
+     ]
+-    await WKWebsiteDataStore.default().removeData(
++    await WKWebsiteDataStore.activeProfileStore.removeData(
+       ofTypes: localStorageClearables,
+       modifiedSince: Date(timeIntervalSinceReferenceDate: 0)
+     )
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift
+index e807732b..aca9c657 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift
+@@ -28,7 +28,7 @@ struct ManageWebsiteDataView: View {
+ 
+   private func removeRecords(_ records: [WKWebsiteDataRecord]) {
+     let recordDisplayNames = records.map(\.displayName)
+-    WKWebsiteDataStore.default()
++    WKWebsiteDataStore.activeProfileStore
+       .removeData(
+         ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+         for: records
+@@ -76,7 +76,7 @@ struct ManageWebsiteDataView: View {
+ 
+   private func loadRecords() {
+     isLoading = true
+-    WKWebsiteDataStore.default()
++    WKWebsiteDataStore.activeProfileStore
+       .fetchDataRecords(
+         ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+         completionHandler: { records in
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/SettingsViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/SettingsViewController.swift
+index d531496e..8d9a36e1 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Settings/SettingsViewController.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/SettingsViewController.swift
+@@ -316,6 +316,16 @@ class SettingsViewController: TableViewController {
+ 
+     rows.append(
+       contentsOf: [
++        Row(
++          text: MobileProfilesView.title,
++          selection: { [weak self] in
++            let controller = UIHostingController(rootView: MobileProfilesView())
++            controller.title = MobileProfilesView.title
++            self?.navigationController?.pushViewController(controller, animated: true)
++          },
++          image: UIImage(braveSystemNamed: "leo.user.picture"),
++          cellClass: MultilineButtonCell.self
++        ),
+         Row(
+           text: Strings.setDefaultBrowserSettingsCell,
+           selection: { [unowned self] in
+diff --git a/ios/brave-ios/Sources/Brave/Migration/Migration.swift b/ios/brave-ios/Sources/Brave/Migration/Migration.swift
+index c941a7f4..a29d2b87 100644
+--- a/ios/brave-ios/Sources/Brave/Migration/Migration.swift
++++ b/ios/brave-ios/Sources/Brave/Migration/Migration.swift
+@@ -332,14 +332,16 @@ public class Migration {
+   public init() {}
+ 
+   public func launchMigrations(keyPrefix: String) {
+-    Preferences.migratePreferences(keyPrefix: keyPrefix)
++    if BrowserProfileSession.current.id == nil {
++      Preferences.migratePreferences(keyPrefix: keyPrefix)
++      Preferences.migrateReaderModeStyle()
++    }
+     Preferences.migrateWalletPreferences()
+     Preferences.migrateAdAndTrackingProtection()
+     Preferences.migrateHTTPSUpgradeLevel()
+     Preferences.migrateBackgroundSponsoredImages()
+     Preferences.migrateBookmarksButtonInToolbar()
+     Preferences.migrateShortcutsButtonOniPad()
+-    Preferences.migrateReaderModeStyle()
+     Preferences.migrateYoutubeHighQualityDefault()
+ 
+     if Preferences.General.isFirstLaunch.value {
+@@ -359,7 +361,7 @@ public class Migration {
+ 
+     var sessionWindows = SessionWindow.all()
+     var activeWindow = sessionWindows.first(where: { $0.isSelected })
+-    if activeWindow == nil {
++    if activeWindow == nil, !sessionWindows.isEmpty {
+       activeWindow = sessionWindows.removeFirst()
+     }
+ 
+diff --git a/ios/brave-ios/Sources/Brave/States/BrowserState.swift b/ios/brave-ios/Sources/Brave/States/BrowserState.swift
+index 77c63ad7..e8898c8d 100644
+--- a/ios/brave-ios/Sources/Brave/States/BrowserState.swift
++++ b/ios/brave-ios/Sources/Brave/States/BrowserState.swift
+@@ -5,10 +5,17 @@
+ 
+ import BraveCore
+ import Foundation
++import Shared
+ import UIKit
+ 
+ public class BrowserState {
+   public static let sceneId = "com.brave.ios.browser-scene"
++  private static let profileKey = "BraveProfileID"
++  private static let profileID = BrowserProfileSession.current.id?.uuidString ?? "Default"
++
++  private static func belongsToCurrentProfile(_ info: [AnyHashable: Any]) -> Bool {
++    (info[profileKey] as? String ?? "Default") == profileID
++  }
+ 
+   let window: UIWindow
+   let profile: LegacyBrowserProfile
+@@ -26,7 +33,7 @@ public class BrowserState {
+     return NSUserActivity(activityType: sceneId).then {
+       $0.targetContentIdentifier = windowId
+       $0.addUserInfoEntries(from: [
+-        SessionState.windowIDKey: windowId,
++        profileKey: profileID, SessionState.windowIDKey: windowId,
+         SessionState.isPrivateKey: isPrivate,
+       ])
+ 
+@@ -44,7 +51,7 @@ public class BrowserState {
+     return NSUserActivity(activityType: sceneId).then {
+       $0.targetContentIdentifier = windowId
+       $0.addUserInfoEntries(from: [
+-        SessionState.windowIDKey: windowId
++        profileKey: profileID, SessionState.windowIDKey: windowId
+       ])
+     }
+   }
+@@ -56,12 +63,12 @@ public class BrowserState {
+ 
+     activity.targetContentIdentifier = windowId
+     activity.addUserInfoEntries(from: [
+-      SessionState.windowIDKey: windowId
++      profileKey: profileID, SessionState.windowIDKey: windowId
+     ])
+   }
+ 
+   public static func getWindowId(from session: UISceneSession) -> String? {
+-    guard let userInfo = session.userInfo else {
++    guard let userInfo = session.userInfo, belongsToCurrentProfile(userInfo) else {
+       return nil
+     }
+     return userInfo[SessionState.windowIDKey] as? String
+@@ -86,7 +93,7 @@ public class BrowserState {
+   }
+ 
+   public static func getNewWindowInfo(from activity: NSUserActivity) -> SessionState {
+-    guard let userInfo = activity.userInfo else {
++    guard let userInfo = activity.userInfo, belongsToCurrentProfile(userInfo) else {
+       return SessionState(windowId: nil, isPrivate: false, openURL: nil)
+     }
+ 
+@@ -99,7 +106,7 @@ public class BrowserState {
+ 
+   public static func setWindowId(for session: UISceneSession, windowId: String) {
+     let userInfo: [String: Any] = [
+-      SessionState.windowIDKey: windowId
++      profileKey: profileID, SessionState.windowIDKey: windowId
+     ]
+ 
+     if session.userInfo == nil {
+diff --git a/ios/brave-ios/Sources/Data/models/DataController.swift b/ios/brave-ios/Sources/Data/models/DataController.swift
+index db9acee8..867001c2 100644
+--- a/ios/brave-ios/Sources/Data/models/DataController.swift
++++ b/ios/brave-ios/Sources/Data/models/DataController.swift
+@@ -20,7 +20,7 @@ public enum WriteContext {
+ }
+ 
+ public class DataController {
+-  private static let databaseName = "Brave.sqlite"
++  private static let databaseName = BrowserProfileSession.current.databaseName
+   private static let modelName = "Model"
+ 
+   /// This code is checked when the persistent store is loaded.
+diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
+index 3a3f2623..2718fca8 100644
+--- a/ios/brave-ios/Sources/Preferences/Preferences.swift
++++ b/ios/brave-ios/Sources/Preferences/Preferences.swift
+@@ -13,7 +13,9 @@ import os.log
+ /// stored to automatically interact with `UserDefaults`
+ public class Preferences {
+   /// The default `UserDefaults` that all `Option`s will use unless specified
+-  public static let defaultContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
++  public static let defaultContainer = UserDefaults(
++    suiteName: BrowserProfileSession.current.defaultsSuite ?? AppInfo.sharedContainerIdentifier
++  )!
+ }
+ 
+ /// Defines an object which may watch a set of `Preference.Option`s

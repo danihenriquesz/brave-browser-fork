@@ -1,0 +1,17 @@
+"title" = "Profiles";
+"active" = "Active";
+"next" = "Next launch";
+"add" = "Add profile";
+"rename" = "Rename";
+"delete" = "Delete profile";
+"actions" = "Options for";
+"explanation" = "Select a profile for the next launch. Each profile has its own tabs, bookmarks, history and site data. Downloads and system services are shared. Profiles do not lock access.";
+"restart" = "Close Brave completely in the app switcher and reopen it to use the selected profile in all windows.";
+"undo" = "Keep the active profile";
+"name" = "Profile name";
+"save" = "Save";
+"cancel" = "Cancel";
+"warning" = "Delete “%@” and its local browsing data, including any unsynced data? This cannot be undone. Back up wallet recovery phrases first.";
+"invalid" = "Enter a name between 1 and 40 characters.";
+"duplicate" = "A profile with that name already exists.";
+"failed" = "Could not complete the profile operation. Check your device storage.";

@@ -1,0 +1,17 @@
+"title" = "Perfis";
+"active" = "Ativo";
+"next" = "Ao reabrir";
+"add" = "Adicionar perfil";
+"rename" = "Mudar nome";
+"delete" = "Apagar perfil";
+"actions" = "Opções de";
+"explanation" = "Escolhe o perfil a usar quando voltares a abrir o Brave. Cada perfil tem os seus separadores, marcadores, histórico e dados de sites. As transferências e os serviços do sistema são partilhados. Os perfis não bloqueiam o acesso.";
+"restart" = "Fecha o Brave por completo no seletor de aplicações e volta a abri-lo para usar o perfil escolhido em todas as janelas.";
+"undo" = "Manter o perfil ativo";
+"name" = "Nome do perfil";
+"save" = "Guardar";
+"cancel" = "Cancelar";
+"warning" = "Apagar o perfil «%@» e os respetivos dados de navegação locais, incluindo os que não foram sincronizados? Esta ação é irreversível. Guarda primeiro as frases de recuperação da carteira.";
+"invalid" = "Introduz um nome entre 1 e 40 caracteres.";
+"duplicate" = "Já existe um perfil com esse nome.";
+"failed" = "Não foi possível concluir a operação. Verifica o armazenamento do dispositivo.";

@@ -14,6 +14,12 @@ public struct MobileProfile: Codable, Equatable, Identifiable, Sendable {
     return "Brave-\(id.uuidString.lowercased()).sqlite"
   }
 
+  public var searchEnginesURL: URL? {
+    guard let id else { return nil }
+    return BrowserProfileSession.catalogueURL.deletingLastPathComponent()
+      .appendingPathComponent("customEngines-" + id.uuidString.lowercased() + ".plist")
+  }
+
   public var defaultsSuite: String? {
     id.map { "brave.mobile.profile." + $0.uuidString.lowercased() }
   }
@@ -36,7 +42,7 @@ public struct MobileProfiles: Codable, Equatable, Sendable {
   private func checkedName(_ input: String, except: MobileProfile? = nil) throws -> String {
     let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
     guard (1...40).contains(name.count),
-      name.rangeOfCharacter(from: .controlCharacters) == nil
+      name.unicodeScalars.allSatisfy({ $0.properties.generalCategory != .control && !$0.properties.isBidiControl })
     else { throw Failure.invalidName }
     guard !profiles.contains(where: {
       $0 != except && $0.name.caseInsensitiveCompare(name) == .orderedSame
