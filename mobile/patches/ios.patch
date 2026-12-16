@@ -573,10 +573,10 @@ index db9acee8..d5ca524a 100644
    }
  }
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
-index 3a3f2623..0a5a8153 100644
+index 3a3f2623..3eaac78d 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift
 +++ b/ios/brave-ios/Sources/Preferences/Preferences.swift
-@@ -12,8 +12,13 @@ import os.log
+@@ -12,8 +12,62 @@ import os.log
  /// Properties in this object should be of the the type `Option` with the object which is being
  /// stored to automatically interact with `UserDefaults`
  public class Preferences {
@@ -585,10 +585,272 @@ index 3a3f2623..0a5a8153 100644
 +  /// The original app group holds install-wide settings, including the browser lock.
 +  public static let applicationContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
 +
-+  public static let defaultContainer: UserDefaults = {
++  private static var profileContainer: UserDefaults = {
 +    guard let suite = BrowserProfileSession.current.defaultsSuite else { return applicationContainer }
 +    return UserDefaults(suiteName: suite)!
 +  }()
++
++  private static let profileLock = NSLock()
++  private static var profileGeneration = 0
++  private static var profileBindings: [UUID: (UserDefaults) -> Bool] = [:]
++
++  public static var defaultContainer: UserDefaults {
++    profileLock.lock()
++    defer { profileLock.unlock() }
++    return profileContainer
++  }
++
++  fileprivate static func registerProfileBinding(_ binding: @escaping (UserDefaults) -> Bool) {
++    let id = UUID()
++    profileLock.lock()
++    profileBindings[id] = binding
++    profileLock.unlock()
++    // An option may have been created while the active profile was changing.
++    while true {
++      profileLock.lock()
++      let generation = profileGeneration
++      let container = profileContainer
++      profileLock.unlock()
++      guard binding(container) else { break }
++      profileLock.lock()
++      let current = profileGeneration == generation
++      profileLock.unlock()
++      if current { return }
++    }
++    profileLock.lock()
++    profileBindings.removeValue(forKey: id)
++    profileLock.unlock()
++  }
++
++  /// Rebinds profile-scoped options after the old profile has been suspended.
++  public static func activateProfile(_ profile: MobileProfile) {
++    precondition(Thread.isMainThread)
++    let container = profile.defaultsSuite.flatMap { UserDefaults(suiteName: $0) }
++      ?? applicationContainer
++    profileLock.lock()
++    profileContainer = container
++    profileGeneration += 1
++    let bindings = profileBindings
++    profileLock.unlock()
++    for (id, binding) in bindings where !binding(container) {
++      profileLock.lock()
++      profileBindings.removeValue(forKey: id)
++      profileLock.unlock()
++    }
++  }
  }
  
  /// Defines an object which may watch a set of `Preference.Option`s
+@@ -33,15 +87,18 @@ extension Preferences {
+     /// The list of observers for this option
+     private let observers = WeakList<PreferencesObserver>()
+     /// The UserDefaults container that you wish to save to
+-    public let container: UserDefaults
++    public private(set) var container: UserDefaults
++    private let readPreferenceValue: (UserDefaults, String) -> ValueType
++    private var isRebinding = false
+     /// The current value of this preference
+     ///
+     /// Upon setting this value, UserDefaults will be updated and any observers will be called
+     @Published public var value: ValueType {
+       didSet {
+-        writePreferenceValue(container, key, value)
+-
+-        container.synchronize()
++        if !isRebinding {
++          writePreferenceValue(container, key, value)
++          container.synchronize()
++        }
+ 
+         if value != oldValue {
+           let key = self.key
+@@ -70,14 +127,27 @@ extension Preferences {
+       key: String,
+       initialValue: ValueType,
+       defaultValue: ValueType,
+-      container: UserDefaults = Preferences.defaultContainer,
++      container: UserDefaults,
++      isProfileScoped: Bool,
++      readPreferenceValue: @escaping (UserDefaults, String) -> ValueType,
+       writePreferenceValue: @escaping (UserDefaults, String, ValueType) -> Void
+     ) {
+       self.key = key
+       self.container = container
+       self.value = initialValue
+       self.defaultValue = defaultValue
++      self.readPreferenceValue = readPreferenceValue
+       self.writePreferenceValue = writePreferenceValue
++      if isProfileScoped {
++        Preferences.registerProfileBinding { [weak self] container in
++          guard let self else { return false }
++          self.container = container
++          self.isRebinding = true
++          self.value = self.readPreferenceValue(container, self.key)
++          self.isRebinding = false
++          return true
++        }
++      }
+     }
+   }
+ }
+@@ -87,14 +157,19 @@ extension Preferences.Option {
+   private convenience init(
+     key: String,
+     defaultValue: ValueType,
+-    container: UserDefaults
++    container: UserDefaults?
+   ) where ValueType: UserDefaultsEncodable {
+-    let initialValue = (container.value(forKey: key) as? ValueType) ?? defaultValue
++    let activeContainer = container ?? Preferences.defaultContainer
++    let read: (UserDefaults, String) -> ValueType = {
++      ($0.value(forKey: $1) as? ValueType) ?? defaultValue
++    }
+     self.init(
+       key: key,
+-      initialValue: initialValue,
++      initialValue: read(activeContainer, key),
+       defaultValue: defaultValue,
+-      container: container,
++      container: activeContainer,
++      isProfileScoped: container == nil,
++      readPreferenceValue: read,
+       writePreferenceValue: { $0.set($2, forKey: $1) }
+     )
+   }
+@@ -102,7 +177,7 @@ extension Preferences.Option {
+   public convenience init(
+     key: String,
+     default: ValueType,
+-    container: UserDefaults = Preferences.defaultContainer
++    container: UserDefaults? = nil
+   ) where ValueType: UserDefaultsEncodable {
+     self.init(key: key, defaultValue: `default`, container: container)
+   }
+@@ -110,7 +185,7 @@ extension Preferences.Option {
+   public convenience init<V>(
+     key: String,
+     default: ValueType,
+-    container: UserDefaults = Preferences.defaultContainer
++    container: UserDefaults? = nil
+   ) where V: UserDefaultsEncodable, ValueType == [V] {
+     self.init(key: key, defaultValue: `default`, container: container)
+   }
+@@ -118,7 +193,7 @@ extension Preferences.Option {
+   public convenience init<K, V>(
+     key: String,
+     default: ValueType,
+-    container: UserDefaults = Preferences.defaultContainer
++    container: UserDefaults? = nil
+   ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V] {
+     self.init(key: key, defaultValue: `default`, container: container)
+   }
+@@ -129,14 +204,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+   private convenience init<V>(
+     key: String,
+     defaultValue: ValueType,
+-    container: UserDefaults
++    container: UserDefaults?
+   ) where V: UserDefaultsEncodable, ValueType == V? {
+-    let initialValue = (container.value(forKey: key) as? V) ?? defaultValue
++    let activeContainer = container ?? Preferences.defaultContainer
++    let read: (UserDefaults, String) -> ValueType = {
++      ($0.value(forKey: $1) as? V) ?? defaultValue
++    }
+     self.init(
+       key: key,
+-      initialValue: initialValue,
++      initialValue: read(activeContainer, key),
+       defaultValue: defaultValue,
+-      container: container,
++      container: activeContainer,
++      isProfileScoped: container == nil,
++      readPreferenceValue: read,
+       writePreferenceValue: { container, key, value in
+         if let value = value {
+           container.set(value, forKey: key)
+@@ -150,7 +230,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+   public convenience init<V>(
+     key: String,
+     default: ValueType,
+-    container: UserDefaults = Preferences.defaultContainer
++    container: UserDefaults? = nil
+   ) where ValueType == V?, V: UserDefaultsEncodable {
+     self.init(key: key, defaultValue: `default`, container: container)
+   }
+@@ -158,7 +238,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+   public convenience init<V>(
+     key: String,
+     default: ValueType,
+-    container: UserDefaults = Preferences.defaultContainer
++    container: UserDefaults? = nil
+   ) where V: UserDefaultsEncodable, ValueType == [V]? {
+     self.init(key: key, defaultValue: `default`, container: container)
+   }
+@@ -166,7 +246,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+   public convenience init<K, V>(
+     key: String,
+     default: ValueType,
+-    container: UserDefaults = Preferences.defaultContainer
++    container: UserDefaults? = nil
+   ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V]? {
+     self.init(key: key, defaultValue: `default`, container: container)
+   }
+@@ -177,9 +257,10 @@ extension Preferences.Option {
+   public convenience init(
+     key: String,
+     default: ValueType,
+-    container: UserDefaults = Preferences.defaultContainer
++    container: UserDefaults? = nil
+   ) where ValueType: RawRepresentable, ValueType.RawValue: UserDefaultsEncodable {
+-    let initialValue: ValueType = {
++    let activeContainer = container ?? Preferences.defaultContainer
++    let read: (UserDefaults, String) -> ValueType = { container, key in
+       if let rawValue = (container.value(forKey: key) as? ValueType.RawValue) {
+         if let value = ValueType(rawValue: rawValue) {
+           return value
+@@ -190,12 +271,14 @@ extension Preferences.Option {
+         }
+       }
+       return `default`
+-    }()
++    }
+     self.init(
+       key: key,
+-      initialValue: initialValue,
++      initialValue: read(activeContainer, key),
+       defaultValue: `default`,
+-      container: container,
++      container: activeContainer,
++      isProfileScoped: container == nil,
++      readPreferenceValue: read,
+       writePreferenceValue: { $0.setValue($2.rawValue, forKey: $1) }
+     )
+   }
+@@ -205,19 +288,22 @@ extension Preferences.Option {
+   public convenience init<R>(
+     key: String,
+     default: ValueType,
+-    container: UserDefaults = Preferences.defaultContainer
++    container: UserDefaults? = nil
+   ) where ValueType == R?, R: RawRepresentable, R.RawValue: UserDefaultsEncodable {
+-    let initialValue: R? = {
++    let activeContainer = container ?? Preferences.defaultContainer
++    let read: (UserDefaults, String) -> ValueType = { container, key in
+       if let rawValue = (container.value(forKey: key) as? R.RawValue) {
+         return R(rawValue: rawValue)
+       }
+       return nil
+-    }()
++    }
+     self.init(
+       key: key,
+-      initialValue: initialValue,
++      initialValue: read(activeContainer, key),
+       defaultValue: `default`,
+-      container: container,
++      container: activeContainer,
++      isProfileScoped: container == nil,
++      readPreferenceValue: read,
+       writePreferenceValue: { container, key, value in
+         if let value = value {
+           container.setValue(value.rawValue, forKey: key)

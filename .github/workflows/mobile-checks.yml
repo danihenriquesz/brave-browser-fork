@@ -42,6 +42,8 @@ jobs:
           python3 mobile/prepare.py ios "$core"
           python3 mobile/prepare.py android "$core"
           find "$core/ios" -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
+      - name: Test profile-specific preferences
+        run: bash mobile/tests/check-preference-binding.sh "$RUNNER_TEMP/src/brave"
       - name: Verify the Android startup patch against Brave's exact Chromium revision
         run: |
           src="$RUNNER_TEMP/src"
