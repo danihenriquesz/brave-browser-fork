@@ -20,6 +20,8 @@ workflows:
           set -euo pipefail
           npm install --global --prefix "$CM_BUILD_DIR/.tools" pnpm@11.28.11
           export PATH="$CM_BUILD_DIR/.tools/bin:$PATH"
+          export NODE_OPTIONS="--max-old-space-size=4096"
+          export SISO_LIMITS="local=5"
           "$CM_BUILD_DIR/mobile/build-ios.sh" "$CM_BUILD_DIR/.build-ios"
     artifacts:
       - $CM_BUILD_DIR/.build-ios/Brave-Profiles.ipa
