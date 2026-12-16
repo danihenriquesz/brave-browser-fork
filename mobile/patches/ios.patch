@@ -1,24 +1,63 @@
 diff --git a/ios/app/brave_core_main.h b/ios/app/brave_core_main.h
-index 94cf0c4e..99434402 100644
+index 94cf0c4e..02db4374 100644
 --- a/ios/app/brave_core_main.h
 +++ b/ios/app/brave_core_main.h
-@@ -68,6 +68,11 @@ OBJC_EXPORT
+@@ -68,6 +68,22 @@ OBJC_EXPORT
  
  @property(readonly, nullable) BraveProfileController* profileController;
  - (void)loadDefaultProfile:(void (^)(BraveProfileController*))completionHandler;
 +- (void)loadProfileWithIdentifier:(nullable NSUUID*)identifier
 +                completionHandler:(void (^)(BraveProfileController*))completionHandler
 +    NS_SWIFT_NAME(loadProfile(identifier:completionHandler:));
++/// Loads a profile without making it active. The result is nil if loading fails.
++- (void)prepareMobileProfileWithIdentifier:(nullable NSUUID*)identifier
++                         completionHandler:
++                             (void (^)(BraveProfileController* _Nullable))completionHandler
++    NS_SWIFT_NAME(prepareMobileProfile(identifier:completionHandler:));
++/// Activates a profile already prepared by this instance.
++- (BOOL)activatePreparedMobileProfileWithIdentifier:(nullable NSUUID*)identifier
++    NS_SWIFT_NAME(activatePreparedMobileProfile(identifier:));
++/// Releases the cache's ownership of an inactive profile.
++- (BOOL)releasePreparedMobileProfileWithIdentifier:(nullable NSUUID*)identifier
++    NS_SWIFT_NAME(releasePreparedMobileProfile(identifier:));
 ++ (BOOL)removeMobileProfileWithIdentifier:(NSUUID*)identifier
 +    NS_SWIFT_NAME(removeMobileProfile(_:));
  
  /// Sets up bundle path overrides and initializes ICU from the BraveCore bundle
  /// without setting up a BraveCoreMain instance.
 diff --git a/ios/app/brave_core_main.mm b/ios/app/brave_core_main.mm
-index 06d47015..bdce1592 100644
+index 06d47015..565fe373 100644
 --- a/ios/app/brave_core_main.mm
 +++ b/ios/app/brave_core_main.mm
-@@ -306,14 +306,35 @@ static bool CustomLogHandler(int severity,
+@@ -82,8 +82,10 @@ const BraveCoreLogSeverity BraveCoreLogSeverityVerbose =
+   scoped_refptr<p3a::P3AService> _p3a_service;
+   scoped_refptr<p3a::HistogramsBraveizer> _histogram_braveizer;
+   PrefChangeRegistrar _localStatePrefChangeRegistrar;
++  bool _braveServicesStarted;
+ }
+ @property(nonatomic) BraveProfileController* profileController;
++@property(nonatomic) NSMutableDictionary<NSString*, BraveProfileController*>* mobileProfileControllers;
+ @property(nonatomic) BraveP3AUtils* p3aUtils;
+ @property(nonatomic)
+     HTTPSUpgradeExceptionsService* httpsUpgradeExceptionsService;
+@@ -99,6 +101,8 @@ const BraveCoreLogSeverity BraveCoreLogSeverityVerbose =
+ - (instancetype)initWithAdditionalSwitches:
+     (NSArray<BraveCoreSwitch*>*)additionalSwitches {
+   if ((self = [super init])) {
++    _mobileProfileControllers = [[NSMutableDictionary alloc] init];
++    _braveServicesStarted = false;
+     _exitManager = std::make_unique<base::AtExitManager>();
+     @autoreleasepool {
+       crash_helper::Start();
+@@ -217,6 +221,7 @@ const BraveCoreLogSeverity BraveCoreLogSeverityVerbose =
+ 
+ - (void)dealloc {
+   _profileController = nil;
++  [_mobileProfileControllers removeAllObjects];
+ 
+   _webMain.reset();
+   _delegate.reset();
+@@ -306,34 +311,118 @@ static bool CustomLogHandler(int severity,
  
  - (void)loadDefaultProfile:
      (void (^)(BraveProfileController*))completionHandler {
@@ -54,12 +93,99 @@ index 06d47015..bdce1592 100644
 -  // where we may have multiple profile support and need to read it from local
 -  // state before creating the profile
 +  // UUID names are also Chromium's WebKit storage IDs. Never accept a display name.
-+  const std::string profileName =
-+      identifier ? base::SysNSStringToUTF8(identifier.UUIDString.lowercaseString)
-+                 : "Default";
++  NSString* profileKey = identifier ? identifier.UUIDString.lowercaseString : @"Default";
++  const std::string profileName = base::SysNSStringToUTF8(profileKey);
    localState->SetString(prefs::kLastUsedProfile, profileName);
    profileManager->CreateProfileAsync(
        profileName, base::BindOnce(^(ScopedProfileKeepAliveIOS keep_alive) {
+         [self profileLoaded:std::move(keep_alive)
++                profileKey:profileKey
+             completionHandler:completionHandler];
+       }));
+ }
+ 
+ - (void)profileLoaded:(ScopedProfileKeepAliveIOS)profileKeepAlive
++           profileKey:(NSString*)profileKey
+     completionHandler:(void (^)(BraveProfileController*))completionHandler {
+   CHECK(profileKeepAlive.profile()) << "A default profile must be loaded.";
+-  self.profileController = [[BraveProfileController alloc]
+-      initWithProfileKeepAlive:std::move(profileKeepAlive)];
++  BraveProfileController* controller = self.mobileProfileControllers[profileKey];
++  if (!controller) {
++    controller = [[BraveProfileController alloc]
++        initWithProfileKeepAlive:std::move(profileKeepAlive)];
++    self.mobileProfileControllers[profileKey] = controller;
++  }
++  self.profileController = controller;
+   // Desktop/Android call `StartBraveServices` during their main setup after the
+   // initial profile is created/loaded, but that setup does not exist on iOS.
+-  static_cast<BraveApplicationContextImpl*>(GetApplicationContext())
+-      ->StartBraveServices();
++  if (!_braveServicesStarted) {
++    static_cast<BraveApplicationContextImpl*>(GetApplicationContext())
++        ->StartBraveServices();
++    _braveServicesStarted = true;
++  }
+   completionHandler(self.profileController);
+ }
+ 
++- (void)prepareMobileProfileWithIdentifier:(NSUUID*)identifier
++                         completionHandler:
++                             (void (^)(BraveProfileController* _Nullable))completionHandler {
++  NSString* profileKey = identifier ? identifier.UUIDString.lowercaseString : @"Default";
++  BraveProfileController* cached = self.mobileProfileControllers[profileKey];
++  if (cached) {
++    completionHandler(cached);
++    return;
++  }
++  auto* manager = GetApplicationContext()->GetProfileManager();
++  manager->CreateProfileAsync(
++      base::SysNSStringToUTF8(profileKey),
++      base::BindOnce(^(ScopedProfileKeepAliveIOS keep_alive) {
++        if (!keep_alive.profile()) {
++          completionHandler(nil);
++          return;
++        }
++        BraveProfileController* controller = self.mobileProfileControllers[profileKey];
++        if (!controller) {
++          controller = [[BraveProfileController alloc]
++              initWithProfileKeepAlive:std::move(keep_alive)];
++          self.mobileProfileControllers[profileKey] = controller;
++        }
++        completionHandler(controller);
++      }));
++}
++
++- (BOOL)activatePreparedMobileProfileWithIdentifier:(NSUUID*)identifier {
++  NSString* profileKey = identifier ? identifier.UUIDString.lowercaseString : @"Default";
++  BraveProfileController* controller = self.mobileProfileControllers[profileKey];
++  if (!controller) {
++    return NO;
++  }
++  GetApplicationContext()->GetLocalState()->SetString(
++      prefs::kLastUsedProfile, base::SysNSStringToUTF8(profileKey));
++  self.profileController = controller;
++  if (!_braveServicesStarted) {
++    static_cast<BraveApplicationContextImpl*>(GetApplicationContext())
++        ->StartBraveServices();
++    _braveServicesStarted = true;
++  }
++  return YES;
++}
++
++- (BOOL)releasePreparedMobileProfileWithIdentifier:(NSUUID*)identifier {
++  NSString* profileKey = identifier ? identifier.UUIDString.lowercaseString : @"Default";
++  BraveProfileController* controller = self.mobileProfileControllers[profileKey];
++  if (!controller || controller == self.profileController) {
++    return NO;
++  }
++  [self.mobileProfileControllers removeObjectForKey:profileKey];
++  return YES;
++}
++
+ #pragma mark -
+ 
+ - (HTTPSUpgradeExceptionsService*)httpsUpgradeExceptionsService {
 diff --git a/ios/brave-ios/App/iOS/Delegates/AppState.swift b/ios/brave-ios/App/iOS/Delegates/AppState.swift
 index 8519515b..02895133 100644
 --- a/ios/brave-ios/App/iOS/Delegates/AppState.swift

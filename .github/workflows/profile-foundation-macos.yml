@@ -7,6 +7,7 @@ on:
       - 'mobile/tests/*Preferences*'
       - 'mobile/tests/*DataController*'
       - 'mobile/tests/*WalletProfile*'
+      - 'mobile/tests/*ProfileLoader*'
       - 'mobile/tests/check-ios-foundation-macos.sh'
       - '.github/workflows/profile-foundation-macos.yml'
 permissions:
@@ -25,6 +26,7 @@ jobs:
           git clone --depth 1 --filter=blob:none --no-checkout --branch v1.103.44 \
             https://github.com/brave/brave-core.git "$core"
           git -C "$core" sparse-checkout set --no-cone \
+            /ios/app/brave_core_main.mm \
             /ios/brave-ios/Sources/Data/models/DataController.swift \
             /ios/brave-ios/Sources/Data/models/InMemoryDataController.swift \
             /ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
@@ -37,6 +39,7 @@ jobs:
             /ios/brave-ios/Sources/Preferences/Preferences.swift
           git -C "$core" checkout --quiet HEAD
           git -C "$core" apply \
+            --include=ios/app/brave_core_main.mm \
             --include=ios/brave-ios/Sources/Data/models/DataController.swift \
             --include=ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTab.swift \

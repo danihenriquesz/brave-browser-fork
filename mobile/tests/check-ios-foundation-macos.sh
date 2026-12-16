@@ -75,6 +75,25 @@ swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   -o "$scratch/profile-wallet"
 DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-wallet"
 
+# Compile the actual profile loader methods against a controllable manager.
+python3 - "$core" "$here" "$scratch" <<'PY'
+from pathlib import Path
+import sys
+
+core, here, scratch = map(Path, sys.argv[1:])
+source = (core / "ios/app/brave_core_main.mm").read_text()
+start = source.index("- (void)loadProfileWithIdentifier:")
+end = source.index("\n#pragma mark -", start)
+template = (here / "MacProfileLoaderTests.mm").read_text()
+marker = "// PROFILE_LOADER_METHODS"
+if template.count(marker) != 1:
+    raise SystemExit("Could not find the profile loader test marker")
+(scratch / "MacProfileLoaderTests.mm").write_text(template.replace(marker, source[start:end]))
+PY
+xcrun clang++ -std=c++17 -fobjc-arc -fblocks -framework Foundation \
+  "$scratch/MacProfileLoaderTests.mm" -o "$scratch/profile-loader"
+"$scratch/profile-loader"
+
 # Use the actual data and session code with Brave's Core Data model. UIKit and
 # iOS-only file protection are adapted for this macOS regression test.
 python3 - "$core" "$scratch" <<'PY'
