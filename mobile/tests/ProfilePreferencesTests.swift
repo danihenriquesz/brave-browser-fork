@@ -23,7 +23,10 @@ struct ProfilePreferencesTests {
     let personal = profiles.selection
     let work = try profiles.add("Work")
     let key = "profile-test-" + UUID().uuidString
+    let originallyRunning = BrowserProfileSession.current
+    defer { BrowserProfileSession.setCurrent(originallyRunning) }
 
+    BrowserProfileSession.setCurrent(personal)
     try Preferences.activateProfile(personal)
     let theme = Preferences.Option<String>(key: key, default: "default")
     let optional = Preferences.Option<String?>(key: key + "-optional", default: nil)
@@ -36,6 +39,14 @@ struct ProfilePreferencesTests {
     mode.value = .compact
     lock.value = true
 
+    var personalNotifications = 0
+    let personalObserver = BindingObserver { personalNotifications += 1 }
+    theme.observe(from: personalObserver)
+    var applicationNotifications = 0
+    let applicationObserver = BindingObserver { applicationNotifications += 1 }
+    lock.observe(from: applicationObserver)
+
+    BrowserProfileSession.setCurrent(work)
     var checkedReentry = false
     let observer = BindingObserver {
       let current = Preferences.defaultContainer
@@ -60,23 +71,32 @@ struct ProfilePreferencesTests {
 
     try Preferences.activateProfile(work)
     precondition(checkedReentry)
+    precondition(personalNotifications == 0)
     precondition(theme.value == "default")
     precondition(optional.value == nil)
     precondition(mode.value == .normal)
     precondition(lock.value)
     precondition(Preferences.defaultContainer.object(forKey: key) == nil)
+    lock.value = false
+    precondition(applicationNotifications == 1)
+    lock.value = true
 
     theme.value = "work"
     optional.value = "work value"
+    precondition(personalNotifications == 0)
+    BrowserProfileSession.setCurrent(personal)
     try Preferences.activateProfile(personal)
+    precondition(personalNotifications > 0)
     precondition(theme.value == "personal")
     precondition(optional.value == "personal value")
     precondition(mode.value == .compact)
     precondition(lock.value)
 
+    BrowserProfileSession.setCurrent(work)
     try Preferences.activateProfile(work)
     precondition(theme.value == "work")
     precondition(optional.value == "work value")
+    withExtendedLifetime((observer, personalObserver, applicationObserver)) {}
     print("Profile preferences remain separate after switching")
   }
 }

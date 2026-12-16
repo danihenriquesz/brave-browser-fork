@@ -2146,10 +2146,10 @@ index 3c505ec6..ac19bd74 100644
        all(where: predicate, context: context)?.forEach {
          context.delete($0)
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
-index 3a3f2623..29ee1a72 100644
+index 3a3f2623..b2ccf8fc 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift
 +++ b/ios/brave-ios/Sources/Preferences/Preferences.swift
-@@ -12,8 +12,93 @@ import os.log
+@@ -12,13 +12,96 @@ import os.log
  /// Properties in this object should be of the the type `Option` with the object which is being
  /// stored to automatically interact with `UserDefaults`
  public class Preferences {
@@ -2245,9 +2245,29 @@ index 3a3f2623..29ee1a72 100644
  }
  
  /// Defines an object which may watch a set of `Preference.Option`s
-@@ -33,15 +118,19 @@ extension Preferences {
-     /// The list of observers for this option
-     private let observers = WeakList<PreferencesObserver>()
+-/// - note: @objc was added here due to a Swift compiler bug which doesn't allow a class-bound protocol
+-/// to act as `AnyObject` in a `AnyObject` generic constraint (i.e. `WeakList`)
+ @objc public protocol PreferencesObserver: AnyObject {
+   /// A preference value was changed for some given preference key
+   func preferencesDidChange(for key: String)
+@@ -30,30 +113,49 @@ extension Preferences {
+   ///
+   /// `ValueType` defines the type of value that will stored in the UserDefaults object
+   public class Option<ValueType: Equatable>: ObservableObject {
+-    /// The list of observers for this option
+-    private let observers = WeakList<PreferencesObserver>()
++    private final class Observer {
++      weak var value: PreferencesObserver?
++      let profileID: UUID?
++
++      init(_ value: PreferencesObserver, profileID: UUID?) {
++        self.value = value
++        self.profileID = profileID
++      }
++    }
++
++    private var observers = [Observer]()
++    private let isProfileScoped: Bool
      /// The UserDefaults container that you wish to save to
 -    public let container: UserDefaults
 +    public private(set) var container: UserDefaults
@@ -2269,7 +2289,27 @@ index 3a3f2623..29ee1a72 100644
  
          if value != oldValue {
            let key = self.key
-@@ -70,14 +159,39 @@ extension Preferences {
+-          observers.forEach {
+-            $0.preferencesDidChange(for: key)
++          let profileID = BrowserProfileSession.current.id
++          observers.removeAll { $0.value == nil }
++          observers.forEach { observer in
++            if !isProfileScoped || observer.profileID == profileID {
++              observer.value?.preferencesDidChange(for: key)
++            }
+           }
+         }
+       }
+     }
+     /// Adds `object` as an observer for this Option.
+     public func observe(from object: PreferencesObserver) {
+-      observers.insert(object)
++      observers.removeAll { $0.value == nil }
++      observers.append(Observer(object, profileID: BrowserProfileSession.current.id))
+     }
+     /// The key used for getting/setting the value in `UserDefaults`
+     public let key: String
+@@ -70,14 +172,40 @@ extension Preferences {
        key: String,
        initialValue: ValueType,
        defaultValue: ValueType,
@@ -2283,6 +2323,7 @@ index 3a3f2623..29ee1a72 100644
        self.container = container
        self.value = initialValue
        self.defaultValue = defaultValue
++      self.isProfileScoped = isProfileScoped
 +      self.readPreferenceValue = readPreferenceValue
        self.writePreferenceValue = writePreferenceValue
 +      if isProfileScoped {
@@ -2310,7 +2351,7 @@ index 3a3f2623..29ee1a72 100644
      }
    }
  }
-@@ -87,14 +201,19 @@ extension Preferences.Option {
+@@ -87,14 +215,19 @@ extension Preferences.Option {
    private convenience init(
      key: String,
      defaultValue: ValueType,
@@ -2334,7 +2375,7 @@ index 3a3f2623..29ee1a72 100644
        writePreferenceValue: { $0.set($2, forKey: $1) }
      )
    }
-@@ -102,7 +221,7 @@ extension Preferences.Option {
+@@ -102,7 +235,7 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -2343,7 +2384,7 @@ index 3a3f2623..29ee1a72 100644
    ) where ValueType: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -110,7 +229,7 @@ extension Preferences.Option {
+@@ -110,7 +243,7 @@ extension Preferences.Option {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2352,7 +2393,7 @@ index 3a3f2623..29ee1a72 100644
    ) where V: UserDefaultsEncodable, ValueType == [V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -118,7 +237,7 @@ extension Preferences.Option {
+@@ -118,7 +251,7 @@ extension Preferences.Option {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -2361,7 +2402,7 @@ index 3a3f2623..29ee1a72 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -129,14 +248,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -129,14 +262,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    private convenience init<V>(
      key: String,
      defaultValue: ValueType,
@@ -2385,7 +2426,7 @@ index 3a3f2623..29ee1a72 100644
        writePreferenceValue: { container, key, value in
          if let value = value {
            container.set(value, forKey: key)
-@@ -150,7 +274,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -150,7 +288,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2394,7 +2435,7 @@ index 3a3f2623..29ee1a72 100644
    ) where ValueType == V?, V: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -158,7 +282,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -158,7 +296,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2403,7 +2444,7 @@ index 3a3f2623..29ee1a72 100644
    ) where V: UserDefaultsEncodable, ValueType == [V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -166,7 +290,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -166,7 +304,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -2412,7 +2453,7 @@ index 3a3f2623..29ee1a72 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -177,9 +301,10 @@ extension Preferences.Option {
+@@ -177,9 +315,10 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -2425,7 +2466,7 @@ index 3a3f2623..29ee1a72 100644
        if let rawValue = (container.value(forKey: key) as? ValueType.RawValue) {
          if let value = ValueType(rawValue: rawValue) {
            return value
-@@ -190,12 +315,14 @@ extension Preferences.Option {
+@@ -190,12 +329,14 @@ extension Preferences.Option {
          }
        }
        return `default`
@@ -2443,7 +2484,7 @@ index 3a3f2623..29ee1a72 100644
        writePreferenceValue: { $0.setValue($2.rawValue, forKey: $1) }
      )
    }
-@@ -205,19 +332,22 @@ extension Preferences.Option {
+@@ -205,19 +346,22 @@ extension Preferences.Option {
    public convenience init<R>(
      key: String,
      default: ValueType,
