@@ -156,5 +156,21 @@ public enum BrowserProfileSession {
   }
 
   // Never rewrite an unreadable catalogue. The settings editor also refuses to edit it.
-  public static let current = (try? read())?.selection ?? MobileProfiles(personal: "Personal").selection
+  private static var runningProfile =
+    (try? read())?.selection ?? MobileProfiles(personal: "Personal").selection
+  private static let runningProfileLock = NSLock()
+
+  public static var current: MobileProfile {
+    runningProfileLock.lock()
+    defer { runningProfileLock.unlock() }
+    return runningProfile
+  }
+
+  /// Changes the process snapshot after the profile switch has succeeded.
+  public static func setCurrent(_ profile: MobileProfile) {
+    precondition(Thread.isMainThread)
+    runningProfileLock.lock()
+    runningProfile = profile
+    runningProfileLock.unlock()
+  }
 }

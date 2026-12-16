@@ -94,6 +94,37 @@ xcrun clang++ -std=c++17 -fobjc-arc -fblocks -framework Foundation \
   "$scratch/MacProfileLoaderTests.mm" -o "$scratch/profile-loader"
 "$scratch/profile-loader"
 
+# Exercise per-profile WebKit configurations and in-memory private stores.
+cat > "$scratch/BraveCoreSupport.swift" <<'SWIFT'
+public struct FeatureFlag {
+  public var enabled: Bool { false }
+}
+public enum FeatureList {
+  public static let kUseProfileWebViewConfiguration = FeatureFlag()
+}
+SWIFT
+swiftc -emit-module -emit-library -module-name BraveCore "$scratch/BraveCoreSupport.swift" \
+  -emit-module-path "$scratch/BraveCore.swiftmodule" -o "$scratch/libBraveCore.dylib"
+python3 - "$core" "$scratch" <<'PY'
+from pathlib import Path
+import sys
+
+core, scratch = map(Path, sys.argv[1:])
+source = (core / "ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift").read_text()
+start = source.index("  static func mobileProfileStore(")
+end = source.index("\n  static var activeProfileStore:", start)
+(scratch / "WebKitSupport.swift").write_text(
+    "import Foundation\nimport Shared\nimport WebKit\n"
+    + "extension WKWebsiteDataStore {\n" + source[start:end] + "\n}\n"
+    + "extension WKWebViewConfiguration { func prepareBraveConfiguration() {} }\n"
+)
+PY
+swiftc -swift-version 5 -parse-as-library -I "$scratch" -L "$scratch" -lShared -lBraveCore \
+  "$here/../overlay/ios/brave-ios/Sources/Brave/Frontend/Browser/ProfileWebKitState.swift" \
+  "$scratch/WebKitSupport.swift" "$here/MacProfileWebKitTests.swift" \
+  -o "$scratch/profile-webkit"
+DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-webkit"
+
 # Use the actual data and session code with Brave's Core Data model. UIKit and
 # iOS-only file protection are adapted for this macOS regression test.
 python3 - "$core" "$scratch" <<'PY'

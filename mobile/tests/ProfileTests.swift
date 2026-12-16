@@ -35,6 +35,11 @@ struct ProfileTests {
     )
     precondition(ProfileWindowMapping.windowID(in: returnedWindow, for: work) == "work-window")
     precondition(returnedWindow["extra"] as? String == "preserved")
+    let runningProfile = BrowserProfileSession.current
+    BrowserProfileSession.setCurrent(work)
+    precondition(BrowserProfileSession.current.id == work.id)
+    BrowserProfileSession.setCurrent(runningProfile)
+    precondition(BrowserProfileSession.current.id == runningProfile.id)
     precondition(work.name == "Trabalho" && work.id != other.id)
     precondition(!other.databaseName.contains("/") && work.databaseName != other.databaseName)
     precondition(work.defaultsSuite != other.defaultsSuite)

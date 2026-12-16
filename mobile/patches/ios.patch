@@ -253,6 +253,30 @@ index 3caf084b..40204a9d 100644
      }
  
      let vc = SettingsViewController(
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift
+index 547fbc72..3f26e6c9 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift
+@@ -178,6 +178,7 @@ extension BrowserViewController: TabDelegate {
+       return LinkPreviewViewController(
+         url: url,
+         for: tab,
++        initialConfiguration: self.tabManager.legacyConfiguration(isPrivate: tab.isPrivate),
+         policyDecider: self,
+         tabDelegate: self,
+         downloadDelegate: self
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabManagerDelegate.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabManagerDelegate.swift
+index 711a2e93..86e47730 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabManagerDelegate.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabManagerDelegate.swift
+@@ -189,6 +189,7 @@ extension BrowserViewController: TabManagerDelegate {
+       let quickViewController = QuickViewController(
+         url: url,
+         profile: tab.profile,
++        legacyConfiguration: tabManager.legacyConfiguration(isPrivate: tab.isPrivate),
+         syncAPI: profileController.syncAPI,
+         sendTabAPI: profileController.sendTabAPI,
+         historyAPI: profileController.historyAPI,
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift
 index 71b2f62d..f0a08623 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift
@@ -361,6 +385,97 @@ index 6f2db76d..44c4b4ba 100644
      else {
        return false
      }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/LinkPreviewViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/LinkPreviewViewController.swift
+index 8b76e139..24eac013 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/LinkPreviewViewController.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/LinkPreviewViewController.swift
+@@ -13,6 +13,7 @@ import WebKit
+ class LinkPreviewViewController: UIViewController {
+ 
+   private let url: URL
++  private let initialConfiguration: WKWebViewConfiguration?
+   private weak var parentTab: (any TabState)?
+   private var currentTab: (any TabState)?
+   private weak var policyDecider: (any TabPolicyDecider)?
+@@ -22,11 +23,13 @@ class LinkPreviewViewController: UIViewController {
+   init(
+     url: URL,
+     for tab: some TabState,
++    initialConfiguration: WKWebViewConfiguration?,
+     policyDecider: (any TabPolicyDecider)?,
+     tabDelegate: any TabDelegate,
+     downloadDelegate: (any TabDownloadDelegate)?
+   ) {
+     self.url = url
++    self.initialConfiguration = initialConfiguration
+     self.parentTab = tab
+     self.policyDecider = policyDecider
+     self.tabDelegate = tabDelegate
+@@ -42,12 +45,6 @@ class LinkPreviewViewController: UIViewController {
+       return
+     }
+ 
+-    var initialConfiguration: WKWebViewConfiguration?
+-    if !FeatureList.kUseProfileWebViewConfiguration.enabled {
+-      initialConfiguration =
+-        parentTab.isPrivate
+-        ? TabManager.privateConfiguration : TabManager.defaultConfiguration
+-    }
+     let tab = TabStateFactory.create(
+       with: .init(profile: parentTab.profile, initialConfiguration: initialConfiguration)
+     )
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/QuickView/QuickViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/QuickView/QuickViewController.swift
+index a92f2f99..cd65ea03 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/QuickView/QuickViewController.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/QuickView/QuickViewController.swift
+@@ -21,6 +21,7 @@ class QuickViewController: UIViewController {
+   private let url: URL
+   private var currentTab: (any TabState)?
+   private let profile: any Profile
++  private let legacyConfiguration: WKWebViewConfiguration?
+   private let syncAPI: BraveSyncAPI
+   private let sendTabAPI: BraveSendTabAPI
+   private let historyAPI: BraveHistoryAPI
+@@ -65,6 +66,7 @@ class QuickViewController: UIViewController {
+   init(
+     url: URL,
+     profile: any Profile,
++    legacyConfiguration: WKWebViewConfiguration?,
+     syncAPI: BraveSyncAPI,
+     sendTabAPI: BraveSendTabAPI,
+     historyAPI: BraveHistoryAPI,
+@@ -78,6 +80,7 @@ class QuickViewController: UIViewController {
+   ) {
+     self.url = url
+     self.profile = profile
++    self.legacyConfiguration = legacyConfiguration
+     self.syncAPI = syncAPI
+     self.sendTabAPI = sendTabAPI
+     self.historyAPI = historyAPI
+@@ -129,14 +132,8 @@ class QuickViewController: UIViewController {
+   override func viewDidLoad() {
+     super.viewDidLoad()
+ 
+-    var initialConfiguration: WKWebViewConfiguration?
+-    if !FeatureList.kUseProfileWebViewConfiguration.enabled {
+-      initialConfiguration =
+-        profile.isOffTheRecord
+-        ? TabManager.privateConfiguration : TabManager.defaultConfiguration
+-    }
+     let tab = TabStateFactory.create(
+-      with: .init(profile: profile, initialConfiguration: initialConfiguration)
++      with: .init(profile: profile, initialConfiguration: legacyConfiguration)
+     )
+     tab.addObserver(toolbarViewModel)
+     tab.addObserver(self)
+@@ -854,6 +851,7 @@ extension QuickViewController: TabDelegate {
+       return LinkPreviewViewController(
+         url: url,
+         for: tab,
++        initialConfiguration: self.legacyConfiguration,
+         policyDecider: currentTab?.detachedPrivacyHelper,
+         tabDelegate: self,
+         downloadDelegate: nil
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
 index 1d6284a1..bce6b763 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
@@ -398,19 +513,20 @@ index 1d6284a1..bce6b763 100644
        let profilePath = FileManager.default.containerURL(
          forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-index 74619850..2e53781c 100644
+index 74619850..c399345b 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-@@ -98,6 +98,8 @@ class TabManager: NSObject {
+@@ -98,6 +98,9 @@ class TabManager: NSObject {
    var tempTabs: [any TabState]?
    private weak var rewards: BraveRewards?
    private let profile: any Profile
 +  let sessionDataController: DataController
++  private let webKitState: ProfileWebKitState
 +  private let profileWebsiteDataStore: WKWebsiteDataStore
    private weak var tabGeneratorAPI: BraveTabGeneratorAPI?
    private var domainFrc = Domain.frc()
    private let syncedTabsQueue = DispatchQueue(label: "synced-tabs-queue")
-@@ -127,6 +129,8 @@ class TabManager: NSObject {
+@@ -127,6 +130,8 @@ class TabManager: NSObject {
      rewards: BraveRewards?,
      braveCore: BraveProfileController?,
      profile: any Profile,
@@ -419,16 +535,18 @@ index 74619850..2e53781c 100644
      privateBrowsingManager: PrivateBrowsingManager,
      tabCreationFactory: @escaping (TabStateFactory.CreateTabParams) -> any TabState
    ) {
-@@ -135,6 +139,8 @@ class TabManager: NSObject {
+@@ -135,6 +140,10 @@ class TabManager: NSObject {
      self.windowId = windowId
      self.rewards = rewards
      self.profile = profile
 +    self.sessionDataController = sessionDataController
-+    self.profileWebsiteDataStore = .mobileProfileStore(mobileProfile)
++    let webKitState = ProfileWebKitState.shared(for: mobileProfile)
++    self.webKitState = webKitState
++    self.profileWebsiteDataStore = webKitState.websiteDataStore
      self.tabGeneratorAPI = braveCore?.tabGeneratorAPI
      self.historyAPI = braveCore?.historyAPI
      self.privateBrowsingManager = privateBrowsingManager
-@@ -273,17 +279,21 @@ class TabManager: NSObject {
+@@ -273,17 +282,21 @@ class TabManager: NSObject {
    @MainActor private static func openBaseDomainsInAllWindows(
      isPrivate: Bool,
      excluding excludedTab: (any TabState)? = nil,
@@ -452,16 +570,37 @@ index 74619850..2e53781c 100644
      return Set((openURLs + dormantURLs).compactMap { $0.urlToShred?.baseDomain })
    }
  
-@@ -322,7 +332,7 @@ class TabManager: NSObject {
-       "Creating a web view configuration with this flag enabled is not valid"
-     )
-     let configuration: WKWebViewConfiguration = .init()
+@@ -313,25 +326,14 @@ class TabManager: NSObject {
+     }
+   }
+ 
+-  private(set) static var defaultConfiguration = getNewConfiguration(isPrivate: false)
+-  private(set) static var privateConfiguration = getNewConfiguration(isPrivate: true)
+-
+-  private class func getNewConfiguration(isPrivate: Bool = false) -> WKWebViewConfiguration {
+-    assert(
+-      !FeatureList.kUseProfileWebViewConfiguration.enabled,
+-      "Creating a web view configuration with this flag enabled is not valid"
+-    )
+-    let configuration: WKWebViewConfiguration = .init()
 -    configuration.websiteDataStore = isPrivate ? sharedNonPersistentStore() : .default()
-+    configuration.websiteDataStore = isPrivate ? sharedNonPersistentStore() : .activeProfileStore
-     configuration.userContentController = WKUserContentController()
-     configuration.prepareBraveConfiguration()
-     return configuration
-@@ -347,7 +357,8 @@ class TabManager: NSObject {
+-    configuration.userContentController = WKUserContentController()
+-    configuration.prepareBraveConfiguration()
+-    return configuration
++  func legacyConfiguration(isPrivate: Bool) -> WKWebViewConfiguration? {
++    guard !FeatureList.kUseProfileWebViewConfiguration.enabled else { return nil }
++    return isPrivate ? webKitState.privateConfiguration : webKitState.defaultConfiguration
+   }
+ 
+   func reset() {
+     if !FeatureList.kUseProfileWebViewConfiguration.enabled {
+-      Self.defaultConfiguration = Self.getNewConfiguration(isPrivate: false)
+-      Self.privateConfiguration = Self.getNewConfiguration(isPrivate: true)
++      webKitState.resetConfigurations()
+     }
+     for tab in allTabs {
+       if tab.isWebViewCreated {
+@@ -347,7 +349,8 @@ class TabManager: NSObject {
          tabId: $0.id,
          interactionState: $0.sessionData ?? Data(),
          title: $0.title ?? "",
@@ -471,7 +610,7 @@ index 74619850..2e53781c 100644
        )
      })
  
-@@ -403,7 +414,7 @@ class TabManager: NSObject {
+@@ -403,7 +406,7 @@ class TabManager: NSObject {
      }
  
      if let tabId = tab?.id {
@@ -480,7 +619,7 @@ index 74619850..2e53781c 100644
      }
  
      UIImpactFeedbackGenerator(style: .light).vibrate()
-@@ -427,7 +438,7 @@ class TabManager: NSObject {
+@@ -427,7 +430,7 @@ class TabManager: NSObject {
      }
  
      if let tabID = tab?.id {
@@ -489,7 +628,19 @@ index 74619850..2e53781c 100644
      }
  
      guard let newSelectedTab = tab, let previousTab = previous,
-@@ -661,7 +672,7 @@ class TabManager: NSObject {
+@@ -553,10 +556,7 @@ class TabManager: NSObject {
+     assert(Thread.isMainThread)
+ 
+     let tabId = id ?? UUID()
+-    var initialConfiguration: WKWebViewConfiguration?
+-    if !FeatureList.kUseProfileWebViewConfiguration.enabled {
+-      initialConfiguration = isPrivate ? Self.privateConfiguration : Self.defaultConfiguration
+-    }
++    let initialConfiguration = legacyConfiguration(isPrivate: isPrivate)
+     let tab = tabCreationFactory(
+       .init(
+         id: tabId,
+@@ -661,7 +661,7 @@ class TabManager: NSObject {
        return
      }
      let allTabIds = allTabs.compactMap { $0.id }
@@ -498,7 +649,7 @@ index 74619850..2e53781c 100644
    }
  
    @MainActor func configureTab(
-@@ -694,7 +705,8 @@ class TabManager: NSObject {
+@@ -694,7 +694,8 @@ class TabManager: NSObject {
          tabId: tab.id,
          title: Strings.newTab,
          tabURL: request?.url ?? TabManager.ntpInteralURL,
@@ -508,7 +659,7 @@ index 74619850..2e53781c 100644
        )
      }
  
-@@ -762,7 +774,8 @@ class TabManager: NSObject {
+@@ -762,7 +763,8 @@ class TabManager: NSObject {
            return ($0.id, sessionData, $0.title ?? "", $0.visibleURL ?? TabManager.ntpInteralURL)
          }
          return nil
@@ -518,7 +669,7 @@ index 74619850..2e53781c 100644
      )
    }
  
-@@ -776,7 +789,8 @@ class TabManager: NSObject {
+@@ -776,7 +778,8 @@ class TabManager: NSObject {
        tabId: tab.id,
        interactionState: tab.sessionData ?? Data(),
        title: tab.title ?? "",
@@ -528,7 +679,7 @@ index 74619850..2e53781c 100644
      )
      if saveOrder {
        saveTabOrder()
-@@ -796,7 +810,9 @@ class TabManager: NSObject {
+@@ -796,7 +799,9 @@ class TabManager: NSObject {
      Task { @MainActor in
        // Private tabs use a non-persistent data store, so only regular tabs can keep a website's
        // persistent data alive across launches.
@@ -539,7 +690,7 @@ index 74619850..2e53781c 100644
        let isSiteClosed: (URL) -> Bool = { url in
          guard let baseDomain = url.urlToShred?.baseDomain else { return false }
          return !openBaseDomains.contains(baseDomain)
-@@ -832,7 +848,7 @@ class TabManager: NSObject {
+@@ -832,7 +837,7 @@ class TabManager: NSObject {
        }
  
        // iterate over WKWebsiteDataStore data records
@@ -548,7 +699,7 @@ index 74619850..2e53781c 100644
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypesIncludingPrivate()
        )
        for record in dataRecords {
-@@ -906,7 +922,8 @@ class TabManager: NSObject {
+@@ -906,7 +911,8 @@ class TabManager: NSObject {
        // Ensure that no other tabs are open for this domain
        let openBaseDomains = Self.openBaseDomainsInAllWindows(
          isPrivate: tab.isPrivate,
@@ -558,7 +709,7 @@ index 74619850..2e53781c 100644
        )
        guard !openBaseDomains.contains(baseDomain) else { return }
        // If the app terminates before this delayed task runs, it is recovered on startup at the
-@@ -927,7 +944,9 @@ class TabManager: NSObject {
+@@ -927,7 +933,9 @@ class TabManager: NSObject {
        let tabManager = tabManagersInConnectedWindows.first
      else { return }
      for isPrivate in [false, true] {
@@ -569,7 +720,7 @@ index 74619850..2e53781c 100644
        guard !urls.isEmpty else { continue }
        tabManager.forgetDataForClosedTabs(
          urls: urls,
-@@ -944,7 +963,8 @@ class TabManager: NSObject {
+@@ -944,7 +952,8 @@ class TabManager: NSObject {
    ) {
      let openBaseDomains = Self.openBaseDomainsInAllWindows(
        isPrivate: isPrivate,
@@ -579,7 +730,16 @@ index 74619850..2e53781c 100644
      )
      var checkedBaseDomains: Set<String> = []
      let urlsToShred = urls.compactMap(\.urlToShred).filter { url in
-@@ -987,7 +1007,9 @@ class TabManager: NSObject {
+@@ -980,14 +989,15 @@ class TabManager: NSObject {
+       let configuration = BraveWebViewConfiguration(profile: profile)
+       return configuration.websiteDataStore
+     } else {
+-      let configuration =
+-        profile.isOffTheRecord ? Self.privateConfiguration : Self.defaultConfiguration
+-      return configuration.websiteDataStore
++      return profile.isOffTheRecord
++        ? webKitState.nonPersistentStore() : webKitState.websiteDataStore
+     }
    }
  
    @MainActor private var tabManagersInOtherWindows: [TabManager] {
@@ -590,7 +750,7 @@ index 74619850..2e53781c 100644
    }
  
    /// Closes the tabs whose URL matches `shouldClose` in this window.
-@@ -1038,7 +1060,10 @@ class TabManager: NSObject {
+@@ -1038,7 +1048,10 @@ class TabManager: NSObject {
      }
      let dormantWindowIds = Self.dormantWindowIds
      if !dormantWindowIds.isEmpty {
@@ -602,7 +762,7 @@ index 74619850..2e53781c 100644
      }
    }
  
-@@ -1141,7 +1166,7 @@ class TabManager: NSObject {
+@@ -1141,7 +1154,7 @@ class TabManager: NSObject {
      let baseDomains = Set(urls.compactMap { $0.baseDomain })
      guard !baseDomains.isEmpty else { return }
  
@@ -611,7 +771,28 @@ index 74619850..2e53781c 100644
      // Delete 1P data records
      await dataStore.deleteDataRecords(
        forDomains: baseDomains
-@@ -1240,10 +1265,10 @@ class TabManager: NSObject {
+@@ -1210,15 +1223,17 @@ class TabManager: NSObject {
+     if tab.isPrivate {
+       // Only when ALL tabs are dead, we clean up.
+       // This is because other tabs share the same data-store.
+-      if tabsCountForMode(isPrivate: true) <= 1 {
++      let otherWindowHasPrivateTabs = Self.tabManagersInConnectedWindows.contains {
++        $0 !== self && $0.webKitState === webKitState && $0.tabsCountForMode(isPrivate: true) > 0
++      }
++      if tabsCountForMode(isPrivate: true) <= 1 && !otherWindowHasPrivateTabs {
+         removeAllBrowsingDataForTab(tab)
+ 
+         if !FeatureList.kUseProfileWebViewConfiguration.enabled {
+           // After clearing the very last webview from the storage, give it a blank persistent store
+           // This is the only way to guarantee that the last reference to the shared persistent store
+           // reaches zero and destroys all its data.
+-          Self.nonPersistentDataStore = nil
+-          Self.privateConfiguration = Self.getNewConfiguration(isPrivate: true)
++          webKitState.resetPrivateStorage()
+         }
+       }
+     }
+@@ -1240,10 +1255,10 @@ class TabManager: NSObject {
      let wasInTabGroup = groupIDsByTabID[tab.id] != nil
      removeFromTabGroup(tab)
  
@@ -624,7 +805,54 @@ index 74619850..2e53781c 100644
      }
  
      currentTabs = tabs(isPrivate: tab.isPrivate)
-@@ -1498,7 +1523,9 @@ class TabManager: NSObject {
+@@ -1304,29 +1319,24 @@ class TabManager: NSObject {
+   @MainActor static func resetPrivateDataStoreIfNoPrivateTabs(
+     excluding excludedTabManager: TabManager? = nil
+   ) {
++    let state = excludedTabManager?.webKitState
++      ?? ProfileWebKitState.shared(for: BrowserProfileSession.current)
+     let privateTabsOpen = tabManagersInConnectedWindows.contains(where: {
+-      $0 !== excludedTabManager && $0.tabsCountForMode(isPrivate: true) > 0
++      $0 !== excludedTabManager && $0.webKitState === state && $0.tabsCountForMode(isPrivate: true) > 0
+     })
+     guard !privateTabsOpen else {
+       return
+     }
+-    nonPersistentDataStore = nil
+-    privateConfiguration = getNewConfiguration(isPrivate: true)
++    state.resetPrivateStorage()
+   }
+ 
+-  private static var nonPersistentDataStore: WKWebsiteDataStore?
+   static func sharedNonPersistentStore() -> WKWebsiteDataStore {
+-    if let dataStore = nonPersistentDataStore {
+-      return dataStore
+-    }
+-
+-    let dataStore = WKWebsiteDataStore.nonPersistent()
+-    nonPersistentDataStore = dataStore
+-    return dataStore
++    ProfileWebKitState.shared(for: BrowserProfileSession.current).nonPersistentStore()
+   }
+ 
+   /// Removes all private tabs from the manager without notifying delegates.
+   private func removeAllPrivateTabs() {
++    let hadPrivateTabs = allTabs.contains { $0.isPrivate }
+     // reset the selectedTabIndex if we are on a private tab because we will be removing it.
+     if selectedTab?.isPrivate == true {
+       _selectedIndex = -1
+@@ -1339,7 +1349,9 @@ class TabManager: NSObject {
+       }
+     }
+ 
+-    Self.nonPersistentDataStore = nil
++    if hadPrivateTabs && !FeatureList.kUseProfileWebViewConfiguration.enabled {
++      webKitState.resetPrivateStorage()
++    }
+ 
+     allTabs = tabs(isPrivate: false)
+   }
+@@ -1498,7 +1510,9 @@ class TabManager: NSObject {
      if isRestoring { return }
  
      guard let screenshot = tab.screenshot else { return }
@@ -635,7 +863,7 @@ index 74619850..2e53781c 100644
    }
  
    @MainActor fileprivate var restoreTabsInternal: (any TabState)? {
-@@ -1511,13 +1538,13 @@ class TabManager: NSObject {
+@@ -1511,13 +1525,13 @@ class TabManager: NSObject {
      {
        // To avoid db problems, we first retrieve fresh tabs(on main thread context)
        // then delete old tabs(background thread context)
@@ -652,7 +880,7 @@ index 74619850..2e53781c 100644
      }
  
      savedTabs = savedTabs.filter({ $0.sessionWindow?.windowId == windowId })
-@@ -1556,7 +1583,7 @@ class TabManager: NSObject {
+@@ -1556,7 +1570,7 @@ class TabManager: NSObject {
            shouldShredDomain(tabURL, savedTab.isPrivate)
          {
            // Delete SessionTab to prevent restore next launch
@@ -661,7 +889,7 @@ index 74619850..2e53781c 100644
            // Don't restore this tab, it will be Shred after setup
            continue
          }
-@@ -1616,7 +1643,7 @@ class TabManager: NSObject {
+@@ -1616,7 +1630,7 @@ class TabManager: NSObject {
    }
  
    func restoreTab(_ tab: some TabState) {
@@ -670,7 +898,7 @@ index 74619850..2e53781c 100644
        if let tabURL = tab.visibleURL {
          let request =
            InternalURL.isValid(url: tabURL)
-@@ -1774,7 +1801,8 @@ class TabManager: NSObject {
+@@ -1774,7 +1788,8 @@ class TabManager: NSObject {
        return nil
      }
  
@@ -680,7 +908,7 @@ index 74619850..2e53781c 100644
        !recentlyClosedURL.isNewTabURL
      else {
        return nil
-@@ -1840,7 +1868,8 @@ extension TabManager {
+@@ -1840,7 +1855,8 @@ extension TabManager {
        groupId: group.id,
        windowId: windowId,
        title: title,
@@ -690,7 +918,7 @@ index 74619850..2e53781c 100644
      )
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
      return group
-@@ -1852,7 +1881,7 @@ extension TabManager {
+@@ -1852,7 +1868,7 @@ extension TabManager {
      guard !tabs.isEmpty, tabGroups.contains(group) else { return }
  
      assign(tabs, to: group)
@@ -699,7 +927,7 @@ index 74619850..2e53781c 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1864,7 +1893,7 @@ extension TabManager {
+@@ -1864,7 +1880,7 @@ extension TabManager {
      else { return }
  
      tabGroups[index].title = title
@@ -708,7 +936,7 @@ index 74619850..2e53781c 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1877,7 +1906,7 @@ extension TabManager {
+@@ -1877,7 +1893,7 @@ extension TabManager {
      let tabID = UUID()
      groupIDsByTabID[tabID] = group.id
      let tab = addTab(afterTab: tabs(in: group).last, id: tabID, isPrivate: false)
@@ -717,7 +945,7 @@ index 74619850..2e53781c 100644
      selectTab(tab)
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
      return tab
-@@ -1889,7 +1918,7 @@ extension TabManager {
+@@ -1889,7 +1905,7 @@ extension TabManager {
  
      groupIDsByTabID = groupIDsByTabID.filter { $0.value != group.id }
      tabGroups.removeAll(where: { $0.id == group.id })
@@ -726,7 +954,7 @@ index 74619850..2e53781c 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1922,7 +1951,7 @@ extension TabManager {
+@@ -1922,7 +1938,7 @@ extension TabManager {
      }
      tabGroups = restoredGroups.sorted(by: { $0.index < $1.index }).map(\.group)
      // Groups whose tabs were all discarded (e.g. by auto close) shouldn't linger, in any window
@@ -735,7 +963,7 @@ index 74619850..2e53781c 100644
    }
  
    private func groupableTabs(from tabs: [any TabState]) -> [any TabState] {
-@@ -2024,6 +2053,14 @@ extension WKWebViewConfiguration {
+@@ -2024,6 +2040,16 @@ extension WKWebViewConfiguration {
  }
  
  extension WKWebsiteDataStore {
@@ -745,7 +973,9 @@ index 74619850..2e53781c 100644
 +    return WKWebsiteDataStore(forIdentifier: id)
 +  }
 +
-+  static let activeProfileStore = mobileProfileStore(BrowserProfileSession.current)
++  static var activeProfileStore: WKWebsiteDataStore {
++    mobileProfileStore(BrowserProfileSession.current)
++  }
 +
    @MainActor fileprivate func deleteDataRecords(forDomain domain: String) async {
      await deleteDataRecords(forDomains: Set([domain]))
@@ -782,68 +1012,147 @@ index f90b6b27..6a69f3df 100644
      /// Forces all private tabs
      public static let privateBrowsingOnly = Option<Bool>(
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift
-index 32c0735c..e6b3fc98 100644
+index 32c0735c..3b284e46 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift
-@@ -61,7 +61,7 @@ struct BraveSearchDebugMenu: View {
+@@ -4,16 +4,22 @@
+ // file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ 
+ import BraveUI
++import Shared
+ import SwiftUI
+ import WebKit
+ 
+ struct BraveSearchDebugMenu: View {
+ 
+   @ObservedObject var logging: BraveSearchLogEntry
++  private let profileStore = WKWebsiteDataStore.mobileProfileStore(BrowserProfileSession.current)
+ 
+   @State private var cookies: [HTTPCookie] = []
+   @State private var storageTypes: [String] = []
+ 
++  init(logging: BraveSearchLogEntry) {
++    self.logging = logging
++  }
++
+   var body: some View {
+     Form {
+       Section {
+@@ -61,7 +67,7 @@ struct BraveSearchDebugMenu: View {
          "safesearch.brave.com", "safesearch.brave.software",
          "safesearch.bravesoftware.com", "search-dev-local.brave.com",
        ]
 -    WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
-+    WKWebsiteDataStore.activeProfileStore.httpCookieStore.getAllCookies { cookies in
++    profileStore.httpCookieStore.getAllCookies { cookies in
        self.cookies = cookies.filter {
          eligibleDomains.contains($0.domain)
        }
-@@ -70,7 +70,7 @@ struct BraveSearchDebugMenu: View {
+@@ -70,7 +76,7 @@ struct BraveSearchDebugMenu: View {
  
      let eligibleStorageDomains =
        ["brave.com", "bravesoftware.com", "brave.software"]
 -    WKWebsiteDataStore.default()
-+    WKWebsiteDataStore.activeProfileStore
++    profileStore
        .fetchDataRecords(
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
          completionHandler: { records in
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
-index 068be3b6..ae2d6bdc 100644
+index 068be3b6..a2c6bca9 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
-@@ -53,7 +53,7 @@ class CookiesAndCacheClearable: Clearable {
+@@ -44,6 +44,8 @@ struct ClearableErrorType: Error {
+ // Remove all cookies and website data stored by the site.
+ // This includes localStorage, sessionStorage, WebSQL/IndexedDB, web cache and wallet eth permissions.
+ class CookiesAndCacheClearable: Clearable {
++  private let profileStore = WKWebsiteDataStore.mobileProfileStore(BrowserProfileSession.current)
++  private let privateStore = TabManager.sharedNonPersistentStore()
+ 
+   var label: String {
+     return Strings.cookies
+@@ -53,12 +55,12 @@ class CookiesAndCacheClearable: Clearable {
      UserDefaults.standard.synchronize()
      // need event loop to run to autorelease UIWebViews fully
      try await Task.sleep(nanoseconds: NSEC_PER_MSEC * 100)
 -    await WKWebsiteDataStore.default().removeData(
-+    await WKWebsiteDataStore.activeProfileStore.removeData(
++    await profileStore.removeData(
        ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
        modifiedSince: Date(timeIntervalSinceReferenceDate: 0)
      )
-@@ -84,7 +84,7 @@ class CacheClearable: Clearable {
+     UserDefaults.standard.synchronize()
+-    await TabManager.sharedNonPersistentStore().removeData(
++    await privateStore.removeData(
+       ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
+       modifiedSince: Date(timeIntervalSinceReferenceDate: 0)
+     )
+@@ -69,6 +71,8 @@ class CookiesAndCacheClearable: Clearable {
+ // Clear the web cache. Note, this has to close all open tabs in order to ensure the data
+ // cached in them isn't flushed to disk.
+ class CacheClearable: Clearable {
++  private let profileStore = WKWebsiteDataStore.mobileProfileStore(BrowserProfileSession.current)
++  private let privateStore = TabManager.sharedNonPersistentStore()
+ 
+   var label: String {
+     return Strings.cache
+@@ -84,7 +88,7 @@ class CacheClearable: Clearable {
        WKWebsiteDataTypeMemoryCache,
        WKWebsiteDataTypeFetchCache,
      ]
 -    await WKWebsiteDataStore.default().removeData(
-+    await WKWebsiteDataStore.activeProfileStore.removeData(
++    await profileStore.removeData(
+       ofTypes: localStorageClearables,
+       modifiedSince: Date(timeIntervalSinceReferenceDate: 0)
+     )
+@@ -94,7 +98,7 @@ class CacheClearable: Clearable {
+     WebImageCacheWithNoPrivacyProtectionManager.shared.clearMemoryCache()
+     await FaviconFetcher.clearCache()
+ 
+-    await TabManager.sharedNonPersistentStore().removeData(
++    await privateStore.removeData(
        ofTypes: localStorageClearables,
        modifiedSince: Date(timeIntervalSinceReferenceDate: 0)
      )
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift
-index e807732b..aca9c657 100644
+index e807732b..329389fe 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift
-@@ -28,7 +28,7 @@ struct ManageWebsiteDataView: View {
+@@ -5,11 +5,13 @@
+ 
+ import BraveUI
+ import Foundation
++import Shared
+ import Strings
+ import SwiftUI
+ import WebKit
+ 
+ struct ManageWebsiteDataView: View {
++  private let profileStore = WKWebsiteDataStore.mobileProfileStore(BrowserProfileSession.current)
+   @State private var isLoading: Bool = false
+   @State private var dataRecords: [WKWebsiteDataRecord] = []
+   @State private var filter: String = ""
+@@ -17,6 +19,8 @@ struct ManageWebsiteDataView: View {
+   @State private var editMode: EditMode = .inactive
+   @Environment(\.presentationMode) @Binding private var presentationMode
+ 
++  init() {}
++
+   private var filteredRecords: [WKWebsiteDataRecord] {
+     if filter.isEmpty {
+       return dataRecords
+@@ -28,7 +32,7 @@ struct ManageWebsiteDataView: View {
  
    private func removeRecords(_ records: [WKWebsiteDataRecord]) {
      let recordDisplayNames = records.map(\.displayName)
 -    WKWebsiteDataStore.default()
-+    WKWebsiteDataStore.activeProfileStore
++    profileStore
        .removeData(
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
          for: records
-@@ -76,7 +76,7 @@ struct ManageWebsiteDataView: View {
+@@ -76,7 +80,7 @@ struct ManageWebsiteDataView: View {
  
    private func loadRecords() {
      isLoading = true
 -    WKWebsiteDataStore.default()
-+    WKWebsiteDataStore.activeProfileStore
++    profileStore
        .fetchDataRecords(
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
          completionHandler: { records in
