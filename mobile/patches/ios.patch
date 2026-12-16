@@ -120,7 +120,7 @@ index 1d6284a1..7412e772 100644
        let profilePath = FileManager.default.containerURL(
          forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-index 74619850..996d67dd 100644
+index 74619850..34b79d85 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 @@ -322,7 +322,7 @@ class TabManager: NSObject {
@@ -150,7 +150,7 @@ index 74619850..996d67dd 100644
      // Delete 1P data records
      await dataStore.deleteDataRecords(
        forDomains: baseDomains
-@@ -2024,6 +2024,13 @@ extension WKWebViewConfiguration {
+@@ -2024,6 +2024,12 @@ extension WKWebViewConfiguration {
  }
  
  extension WKWebsiteDataStore {
@@ -160,10 +160,40 @@ index 74619850..996d67dd 100644
 +    return WKWebsiteDataStore(forIdentifier: id)
 +  }()
 +
-+
    @MainActor fileprivate func deleteDataRecords(forDomain domain: String) async {
      await deleteDataRecords(forDomains: Set([domain]))
    }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift b/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift
+index f90b6b27..6a69f3df 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift
+@@ -63,7 +63,9 @@ extension Preferences {
+ extension Preferences {
+   final public class General {
+     /// Whether this is the first time user has ever launched Brave after intalling. *Should never be set to `true` manually!*
+-    public static let isFirstLaunch = Option<Bool>(key: "general.first-launch", default: true)
++    public static let isFirstLaunch = Option<Bool>(
++      key: "general.first-launch", default: true, container: Preferences.applicationContainer
++    )
+     /// Whether or not to save logins in Brave
+     static let saveLogins = Option<Bool>(key: "general.save-logins", default: true)
+     /// Controls how the tab bar should be shown (or not shown)
+@@ -271,10 +273,13 @@ extension Preferences {
+   }
+ 
+   final public class Privacy {
+-    static let lockWithPasscode = Option<Bool>(key: "privacy.lock-with-passcode", default: false)
++    static let lockWithPasscode = Option<Bool>(
++      key: "privacy.lock-with-passcode", default: false, container: Preferences.applicationContainer
++    )
+     public static let privateBrowsingLock = Option<Bool>(
+       key: "privacy.private-browsing-lock",
+-      default: false
++      default: false,
++      container: Preferences.applicationContainer
+     )
+     /// Forces all private tabs
+     public static let privateBrowsingOnly = Option<Bool>(
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift
 index 32c0735c..e6b3fc98 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Debug/BraveSearch/BraveSearchDebugMenu.swift
@@ -356,6 +386,109 @@ index 77c63ad7..e8898c8d 100644
      ]
  
      if session.userInfo == nil {
+diff --git a/ios/brave-ios/Sources/BraveVPN/Preferences/BraveVPNPreferences.swift b/ios/brave-ios/Sources/BraveVPN/Preferences/BraveVPNPreferences.swift
+index 0123fd42..2cc8a30f 100644
+--- a/ios/brave-ios/Sources/BraveVPN/Preferences/BraveVPNPreferences.swift
++++ b/ios/brave-ios/Sources/BraveVPN/Preferences/BraveVPNPreferences.swift
+@@ -20,44 +20,63 @@ extension PrefService {
+ }
+ 
+ extension Preferences {
++  // The VPN configuration and its subscription belong to the device.
+   final public class VPN {
+     /// When the current subscription plan expires. It is nil if the user has not bought any vpn plan yet.
+     /// In case of receipt expiration this date might be set to some old date(like year 1970)
+     /// to make sure vpn expiration logic will be called.
+-    public static let expirationDate = Option<Date?>(key: "vpn.expiration-date", default: nil)
++    public static let expirationDate = Option<Date?>(
++      key: "vpn.expiration-date", default: nil, container: Preferences.applicationContainer
++    )
+     /// When the current subscription plan expires, the subscription goes in grace period
+     /// The service should continue if subscription is grace period
+     public static let gracePeriodExpirationDate = Option<Date?>(
+       key: "vpn.grace.expiration-date",
+-      default: nil
++      default: nil,
++      container: Preferences.applicationContainer
+     )
+     /// The proginal Transaction Id of last active purchase
+     public static let originalTransactionId = Option<Int?>(
+       key: "vpn.identifier.original-transaction",
+-      default: nil
++      default: nil,
++      container: Preferences.applicationContainer
+     )
+     /// The status of vpn receipt status, used to determine retry period
+-    public static let vpnReceiptStatus = Option<Int?>(key: "vpn.receipt-status", default: nil)
++    public static let vpnReceiptStatus = Option<Int?>(
++      key: "vpn.receipt-status", default: nil, container: Preferences.applicationContainer
++    )
+     /// Whether free trial for the vpn expired for the user.
+-    public static let freeTrialUsed = Option<Bool>(key: "vpn.free-trial-used", default: false)
++    public static let freeTrialUsed = Option<Bool>(
++      key: "vpn.free-trial-used", default: false, container: Preferences.applicationContainer
++    )
+     /// First time after user background the app after after installing vpn, we show a notification to say that the vpn
+     /// also works in background.
+-    public static let vpnWorksInBackgroundNotificationShowed =
+-      Option<Bool>(key: "vpn.vpn-bg-notification-showed", default: false)
+-    public static let vpnSettingHeaderWasDismissed =
+-      Option<Bool>(key: "vpn.vpn-header-dismissed", default: false)
++    public static let vpnWorksInBackgroundNotificationShowed = Option<Bool>(
++      key: "vpn.vpn-bg-notification-showed", default: false, container: Preferences.applicationContainer
++    )
++    public static let vpnSettingHeaderWasDismissed = Option<Bool>(
++      key: "vpn.vpn-header-dismissed", default: false, container: Preferences.applicationContainer
++    )
+     /// User can decide to choose their vpn region manually. If nil, automatic mode is used based on device timezone.
+-    public static let vpnRegionOverride = Option<String?>(key: "vpn.region-override", default: nil)
+-    public static let vpnHostDisplayName = Option<String?>(key: "vpn.host-location", default: nil)
+-    public static let skusCredential = Option<String?>(key: "skus.credential", default: nil)
++    public static let vpnRegionOverride = Option<String?>(
++      key: "vpn.region-override", default: nil, container: Preferences.applicationContainer
++    )
++    public static let vpnHostDisplayName = Option<String?>(
++      key: "vpn.host-location", default: nil, container: Preferences.applicationContainer
++    )
++    public static let skusCredential = Option<String?>(
++      key: "skus.credential", default: nil, container: Preferences.applicationContainer
++    )
+     public static let skusCredentialDomain = Option<String?>(
+       key: "skus.credential-domain",
+-      default: nil
++      default: nil,
++      container: Preferences.applicationContainer
+     )
+     /// The Appstore ProductId of the product the user purchased
+     public static let subscriptionProductId = Option<String?>(
+       key: "vpn.subscription-product-id",
+-      default: nil
++      default: nil,
++      container: Preferences.applicationContainer
+     )
+   }
+ }
+diff --git a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift
+index e92fe984..d31a4aa5 100644
+--- a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift
++++ b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift
+@@ -11,6 +11,7 @@ import Foundation
+ import LocalAuthentication
+ import Preferences
+ import Security
++import Shared
+ import Strings
+ import SwiftUI
+ 
+@@ -846,7 +847,7 @@ public class KeyringStore: ObservableObject, WalletObserverStore {
+ 
+   // MARK: - Keychain
+ 
+-  static let passwordKeychainKey = "brave-wallet-password"
++  static let passwordKeychainKey = BrowserProfileSession.current.walletPasswordKey
+ 
+   /// Stores the users wallet password in the keychain so that they may unlock using biometrics/passcode
+   func storePasswordInKeychain(_ password: String) -> OSStatus {
 diff --git a/ios/brave-ios/Sources/Data/models/DataController.swift b/ios/brave-ios/Sources/Data/models/DataController.swift
 index db9acee8..867001c2 100644
 --- a/ios/brave-ios/Sources/Data/models/DataController.swift
@@ -370,17 +503,22 @@ index db9acee8..867001c2 100644
  
    /// This code is checked when the persistent store is loaded.
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
-index 3a3f2623..2718fca8 100644
+index 3a3f2623..0a5a8153 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift
 +++ b/ios/brave-ios/Sources/Preferences/Preferences.swift
-@@ -13,7 +13,9 @@ import os.log
+@@ -12,8 +12,13 @@ import os.log
+ /// Properties in this object should be of the the type `Option` with the object which is being
  /// stored to automatically interact with `UserDefaults`
  public class Preferences {
-   /// The default `UserDefaults` that all `Option`s will use unless specified
+-  /// The default `UserDefaults` that all `Option`s will use unless specified
 -  public static let defaultContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
-+  public static let defaultContainer = UserDefaults(
-+    suiteName: BrowserProfileSession.current.defaultsSuite ?? AppInfo.sharedContainerIdentifier
-+  )!
++  /// The original app group holds install-wide settings, including the browser lock.
++  public static let applicationContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
++
++  public static let defaultContainer: UserDefaults = {
++    guard let suite = BrowserProfileSession.current.defaultsSuite else { return applicationContainer }
++    return UserDefaults(suiteName: suite)!
++  }()
  }
  
  /// Defines an object which may watch a set of `Preference.Option`s

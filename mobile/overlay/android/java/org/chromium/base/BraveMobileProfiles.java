@@ -26,6 +26,8 @@ public final class BraveMobileProfiles {
     private static final String REGISTRY = "brave_mobile_profiles_v1";
     private static String sRunning = BraveProfileCatalog.PRIMARY;
     private static @Nullable File sRoot;
+    // SharedPreferences stores listeners weakly. Keep this one for the process lifetime.
+    private static SharedPreferences.@Nullable OnSharedPreferenceChangeListener sLockListener;
 
     private BraveMobileProfiles() {}
 
@@ -60,11 +62,23 @@ public final class BraveMobileProfiles {
             SharedPreferences source = base.getSharedPreferences(defaults, Context.MODE_PRIVATE);
             SharedPreferences target =
                     base.getSharedPreferences(preferencesName(base, defaults), Context.MODE_PRIVATE);
-            // Preserve an existing browser lock when starting a new profile.
-            if (!target.contains(BravePreferenceKeys.BRAVE_BROWSER_LOCK)
-                    && source.getBoolean(BravePreferenceKeys.BRAVE_BROWSER_LOCK, false)) {
-                target.edit().putBoolean(BravePreferenceKeys.BRAVE_BROWSER_LOCK, true).apply();
+            // Keep the app lock and screenshot protection consistent across profile changes.
+            String lock = BravePreferenceKeys.BRAVE_BROWSER_LOCK;
+            String screenshot = BravePreferenceKeys.BRAVE_BROWSER_LOCK_SCREENSHOT_MODE;
+            SharedPreferences.Editor editor = target.edit();
+            editor.putBoolean(lock, source.getBoolean(lock, false));
+            if (source.contains(screenshot)) {
+                editor.putInt(screenshot, source.getInt(screenshot, 0));
             }
+            editor.apply();
+            sLockListener = (preferences, key) -> {
+                if (lock.equals(key) && preferences.contains(lock)) {
+                    source.edit().putBoolean(lock, preferences.getBoolean(lock, false)).apply();
+                } else if (screenshot.equals(key) && preferences.contains(screenshot)) {
+                    source.edit().putInt(screenshot, preferences.getInt(screenshot, 0)).apply();
+                }
+            };
+            target.registerOnSharedPreferenceChangeListener(sLockListener);
         }
     }
 

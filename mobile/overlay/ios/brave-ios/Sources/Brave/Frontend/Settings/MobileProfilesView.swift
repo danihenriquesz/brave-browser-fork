@@ -3,6 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
 import BraveCore
+import class BraveWallet.Keychain
 import Foundation
 import Observation
 import Shared
@@ -34,6 +35,7 @@ private final class ProfileEditor {
       try update { $0 = previous }
       throw MobileProfiles.Failure.protectedProfile
     }
+    Keychain().resetPasswordInKeychain(key: profile.walletPasswordKey)
     UserDefaults.standard.removePersistentDomain(forName: suite)
     let directory = BrowserProfileSession.catalogueURL.deletingLastPathComponent()
     let database = directory.appendingPathComponent(profile.databaseName)

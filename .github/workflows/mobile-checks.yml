@@ -21,6 +21,8 @@ jobs:
           swiftc mobile/overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift \
             mobile/tests/ProfileTests.swift -o "$RUNNER_TEMP/profiles"
           "$RUNNER_TEMP/profiles"
+      - name: Check selection and data across five process launches
+        run: mobile/tests/check-sessions.sh
       - name: Test Android profile storage and selection
         run: |
           javac -d "$RUNNER_TEMP/classes" \
@@ -34,8 +36,19 @@ jobs:
           git clone --depth 1 --filter=blob:none --no-checkout --branch v1.103.44 \
             https://github.com/brave/brave-core.git "$RUNNER_TEMP/src/brave"
           core="$RUNNER_TEMP/src/brave"
-          sed -n 's|^--- a/|/|p' mobile/patches/*.patch | git -C "$core" sparse-checkout set --no-cone --stdin
+          (sed -n 's|^--- a/|/|p' mobile/patches/*.patch; echo /package.json) |
+            git -C "$core" sparse-checkout set --no-cone --stdin
           git -C "$core" checkout --quiet HEAD
           python3 mobile/prepare.py ios "$core"
           python3 mobile/prepare.py android "$core"
           find "$core/ios" -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
+      - name: Verify the Android startup patch against Brave's exact Chromium revision
+        run: |
+          src="$RUNNER_TEMP/src"
+          revision=$(jq -er .config.projects.chrome.tag "$src/brave/package.json")
+          file=chrome/android/java/src/org/chromium/chrome/browser/base/SplitCompatApplication.java
+          mkdir -p "$src/$(dirname "$file")"
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/chromium/chromium/$revision/$file" \
+            -o "$src/$file"
+          test "$(git hash-object "$src/$file")" = 30262a90751fa8b9002a117c04ffb883418bacf0
+          git -C "$src" apply --check "$GITHUB_WORKSPACE"/mobile/chromium-patches/android/*.patch

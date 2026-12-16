@@ -20,6 +20,11 @@ public struct MobileProfile: Codable, Equatable, Identifiable, Sendable {
       .appendingPathComponent("customEngines-" + id.uuidString.lowercased() + ".plist")
   }
 
+  public var walletPasswordKey: String {
+    guard let id else { return "brave-wallet-password" }
+    return "brave-wallet-password-" + id.uuidString.lowercased()
+  }
+
   public var defaultsSuite: String? {
     id.map { "brave.mobile.profile." + $0.uuidString.lowercased() }
   }

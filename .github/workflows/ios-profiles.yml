@@ -9,12 +9,13 @@ permissions:
   contents: read
 concurrency:
   group: brave-profiles-ios-release
-  cancel-in-progress: false
+  # A newer release request supersedes a queued build of older code.
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   build:
     if: github.ref == 'refs/heads/master' && github.repository == 'danihenriquesz/brave-browser-fork'
-    runs-on: ${{ vars.BRAVE_IOS_RUNNER || 'xcode-27' }}
+    runs-on: xcode-27
     timeout-minutes: 360
     outputs:
       artifact_id: ${{ steps.ipa.outputs.artifact-id }}
@@ -24,9 +25,7 @@ jobs:
           persist-credentials: false
       - name: Select Xcode 27.2 and test profile persistence
         run: |
-          if [[ -d /Applications/Xcode_27.2.app && "$RUNNER_ENVIRONMENT" == github-hosted ]]; then
-            sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
-          fi
+          sudo xcode-select -s /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           df -h .

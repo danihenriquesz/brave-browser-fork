@@ -1,6 +1,10 @@
 # Brave Browser
 
-This repository is not needed for building the browser and only holds issues, releases and the wiki. The source code and contributions are at https://github.com/brave/brave-core.
+This fork adds [mobile profiles for Android and iOS](mobile/README.md). The mobile directory contains the changes, build instructions and tests for the pinned [Brave Core](https://github.com/brave/brave-core) sources.
+
+[Mobile checks](https://github.com/danihenriquesz/brave-browser-fork/actions/workflows/mobile-checks.yml) · [iOS build](https://github.com/danihenriquesz/brave-browser-fork/actions/workflows/ios-profiles.yml) · [Fork releases](https://github.com/danihenriquesz/brave-browser-fork/releases)
+
+## Upstream Brave Browser
 
 You can [visit our website](https://brave.com/download) to get the latest stable release.
 
