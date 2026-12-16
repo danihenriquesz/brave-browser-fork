@@ -795,10 +795,10 @@ index b9628010..2de405a6 100644
 +  }
  }
 diff --git a/ios/brave-ios/Sources/Brave/States/BrowserState.swift b/ios/brave-ios/Sources/Brave/States/BrowserState.swift
-index 77c63ad7..e8898c8d 100644
+index 77c63ad7..391d0089 100644
 --- a/ios/brave-ios/Sources/Brave/States/BrowserState.swift
 +++ b/ios/brave-ios/Sources/Brave/States/BrowserState.swift
-@@ -5,10 +5,17 @@
+@@ -5,10 +5,19 @@
  
  import BraveCore
  import Foundation
@@ -808,7 +808,9 @@ index 77c63ad7..e8898c8d 100644
  public class BrowserState {
    public static let sceneId = "com.brave.ios.browser-scene"
 +  private static let profileKey = "BraveProfileID"
-+  private static let profileID = BrowserProfileSession.current.id?.uuidString ?? "Default"
++  private static var profileID: String {
++    BrowserProfileSession.current.id?.uuidString ?? "Default"
++  }
 +
 +  private static func belongsToCurrentProfile(_ info: [AnyHashable: Any]) -> Bool {
 +    (info[profileKey] as? String ?? "Default") == profileID
@@ -816,7 +818,7 @@ index 77c63ad7..e8898c8d 100644
  
    let window: UIWindow
    let profile: LegacyBrowserProfile
-@@ -26,7 +33,7 @@ public class BrowserState {
+@@ -26,7 +35,7 @@ public class BrowserState {
      return NSUserActivity(activityType: sceneId).then {
        $0.targetContentIdentifier = windowId
        $0.addUserInfoEntries(from: [
@@ -825,7 +827,7 @@ index 77c63ad7..e8898c8d 100644
          SessionState.isPrivateKey: isPrivate,
        ])
  
-@@ -44,7 +51,7 @@ public class BrowserState {
+@@ -44,27 +53,22 @@ public class BrowserState {
      return NSUserActivity(activityType: sceneId).then {
        $0.targetContentIdentifier = windowId
        $0.addUserInfoEntries(from: [
@@ -834,22 +836,33 @@ index 77c63ad7..e8898c8d 100644
        ])
      }
    }
-@@ -56,12 +63,12 @@ public class BrowserState {
  
+   public static func setWindowId(for activity: NSUserActivity, windowId: String) {
+-    if activity.userInfo == nil {
+-      activity.userInfo = [:]
+-    }
+-
      activity.targetContentIdentifier = windowId
-     activity.addUserInfoEntries(from: [
+-    activity.addUserInfoEntries(from: [
 -      SessionState.windowIDKey: windowId
-+      profileKey: profileID, SessionState.windowIDKey: windowId
-     ])
+-    ])
++    let info = activity.userInfo as? [String: Any] ?? [:]
++    activity.addUserInfoEntries(from: ProfileWindowMapping.assigning(
++      windowID: windowId, to: BrowserProfileSession.current, in: info
++    ))
    }
  
    public static func getWindowId(from session: UISceneSession) -> String? {
 -    guard let userInfo = session.userInfo else {
-+    guard let userInfo = session.userInfo, belongsToCurrentProfile(userInfo) else {
-       return nil
-     }
-     return userInfo[SessionState.windowIDKey] as? String
-@@ -86,7 +93,7 @@ public class BrowserState {
+-      return nil
+-    }
+-    return userInfo[SessionState.windowIDKey] as? String
++    guard let userInfo = session.userInfo else { return nil }
++    return ProfileWindowMapping.windowID(in: userInfo, for: BrowserProfileSession.current)
+   }
+ 
+   /// Shreds sites whose tabs were open in the given discarded windows. Must be called before the
+@@ -86,7 +90,7 @@ public class BrowserState {
    }
  
    public static func getNewWindowInfo(from activity: NSUserActivity) -> SessionState {
@@ -858,15 +871,25 @@ index 77c63ad7..e8898c8d 100644
        return SessionState(windowId: nil, isPrivate: false, openURL: nil)
      }
  
-@@ -99,7 +106,7 @@ public class BrowserState {
+@@ -98,15 +102,9 @@ public class BrowserState {
+   }
  
    public static func setWindowId(for session: UISceneSession, windowId: String) {
-     let userInfo: [String: Any] = [
+-    let userInfo: [String: Any] = [
 -      SessionState.windowIDKey: windowId
-+      profileKey: profileID, SessionState.windowIDKey: windowId
-     ]
+-    ]
+-
+-    if session.userInfo == nil {
+-      session.userInfo = userInfo
+-    } else {
+-      session.userInfo?.merge(with: userInfo)
+-    }
++    session.userInfo = ProfileWindowMapping.assigning(
++      windowID: windowId, to: BrowserProfileSession.current, in: session.userInfo ?? [:]
++    )
+   }
  
-     if session.userInfo == nil {
+   public struct SessionState {
 diff --git a/ios/brave-ios/Sources/BraveVPN/Preferences/BraveVPNPreferences.swift b/ios/brave-ios/Sources/BraveVPN/Preferences/BraveVPNPreferences.swift
 index 0123fd42..2cc8a30f 100644
 --- a/ios/brave-ios/Sources/BraveVPN/Preferences/BraveVPNPreferences.swift

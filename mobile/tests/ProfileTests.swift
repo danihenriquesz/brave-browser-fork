@@ -22,6 +22,19 @@ struct ProfileTests {
     rejects { _ = try catalog.add(String(repeating: "A", count: 41)) }
     let work = try catalog.add("  Trabalho  ")
     let other = try catalog.add("../Test 🧑‍💻")
+    let legacyWindow: [String: Any] = ["WindowID": "personal-window", "extra": "preserved"]
+    precondition(ProfileWindowMapping.windowID(in: legacyWindow, for: original) == "personal-window")
+    precondition(ProfileWindowMapping.windowID(in: legacyWindow, for: work) == nil)
+    let workWindow = ProfileWindowMapping.assigning(
+      windowID: "work-window", to: work, in: legacyWindow
+    )
+    precondition(ProfileWindowMapping.windowID(in: workWindow, for: original) == "personal-window")
+    precondition(ProfileWindowMapping.windowID(in: workWindow, for: work) == "work-window")
+    let returnedWindow = ProfileWindowMapping.assigning(
+      windowID: "personal-window", to: original, in: workWindow
+    )
+    precondition(ProfileWindowMapping.windowID(in: returnedWindow, for: work) == "work-window")
+    precondition(returnedWindow["extra"] as? String == "preserved")
     precondition(work.name == "Trabalho" && work.id != other.id)
     precondition(!other.databaseName.contains("/") && work.databaseName != other.databaseName)
     precondition(work.defaultsSuite != other.defaultsSuite)

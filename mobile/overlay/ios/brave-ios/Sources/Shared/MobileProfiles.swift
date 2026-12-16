@@ -95,6 +95,45 @@ public struct MobileProfiles: Codable, Equatable, Sendable {
   }
 }
 
+/// Keeps each scene's window ID for every profile while retaining legacy scene metadata.
+public enum ProfileWindowMapping {
+  private static let profileKey = "BraveProfileID"
+  private static let windowKey = "WindowID"
+  private static let windowsKey = "BraveProfileWindows"
+
+  private static func identifier(_ profile: MobileProfile) -> String {
+    profile.id?.uuidString ?? "Default"
+  }
+
+  public static func windowID(in info: [String: Any], for profile: MobileProfile) -> String? {
+    let key = identifier(profile)
+    if let windows = info[windowsKey] as? [String: String], let window = windows[key] {
+      return window
+    }
+    guard (info[profileKey] as? String ?? "Default") == key else { return nil }
+    return info[windowKey] as? String
+  }
+
+  public static func assigning(
+    windowID: String,
+    to profile: MobileProfile,
+    in info: [String: Any]
+  ) -> [String: Any] {
+    var result = info
+    var windows = info[windowsKey] as? [String: String] ?? [:]
+    if let legacyWindow = info[windowKey] as? String {
+      let legacyProfile = info[profileKey] as? String ?? "Default"
+      if windows[legacyProfile] == nil { windows[legacyProfile] = legacyWindow }
+    }
+    let key = identifier(profile)
+    windows[key] = windowID
+    result[windowsKey] = windows
+    result[profileKey] = key
+    result[windowKey] = windowID
+    return result
+  }
+}
+
 /// One snapshot for every window, WebKit store and Core Data context in this process.
 public enum BrowserProfileSession {
   public static let catalogueURL = FileManager.default.urls(
