@@ -490,18 +490,88 @@ index e92fe984..d31a4aa5 100644
    /// Stores the users wallet password in the keychain so that they may unlock using biometrics/passcode
    func storePasswordInKeychain(_ password: String) -> OSStatus {
 diff --git a/ios/brave-ios/Sources/Data/models/DataController.swift b/ios/brave-ios/Sources/Data/models/DataController.swift
-index db9acee8..867001c2 100644
+index db9acee8..d5ca524a 100644
 --- a/ios/brave-ios/Sources/Data/models/DataController.swift
 +++ b/ios/brave-ios/Sources/Data/models/DataController.swift
-@@ -20,7 +20,7 @@ public enum WriteContext {
+@@ -20,7 +20,8 @@ public enum WriteContext {
  }
  
  public class DataController {
 -  private static let databaseName = "Brave.sqlite"
-+  private static let databaseName = BrowserProfileSession.current.databaseName
++  // A controller keeps the store it was created for, including pending writes.
++  private let databaseName: String
    private static let modelName = "Model"
  
    /// This code is checked when the persistent store is loaded.
+@@ -52,6 +53,14 @@ public class DataController {
+ 
+   private var initializationCompleted = false
+ 
++  init() {
++    databaseName = BrowserProfileSession.current.databaseName
++  }
++
++  public init(profile: MobileProfile) {
++    databaseName = profile.databaseName
++  }
++
+   /// Initialization logic will run only once, then do nothing on subsequent calls to this method.
+   public func initializeOnce() {
+     if initializationCompleted { return }
+@@ -86,7 +95,7 @@ public class DataController {
+       fatalError()
+     }
+ 
+-    return docURL.appendingPathComponent(DataController.databaseName)
++    return docURL.appendingPathComponent(databaseName)
+   }
+ 
+   // MARK: - Data framework interface
+@@ -109,14 +118,12 @@ public class DataController {
+       task(existingContext)
+     case .new(let inMemory):
+       // Though keeping same queue does not make a difference but kept them diff for independent processing.
+-      let queue =
+-        inMemory
+-        ? DataController.sharedInMemory.operationQueue : DataController.shared.operationQueue
++      let controller = inMemory ? DataController.sharedInMemory : DataController.shared
++      let queue = controller.operationQueue
+ 
+       queue.addOperation({
+-        let backgroundContext =
+-          inMemory
+-          ? DataController.newBackgroundContextInMemory() : DataController.newBackgroundContext()
++        // Do not look up `shared` again when the queued work eventually runs.
++        let backgroundContext = controller.makeBackgroundContext()
+         // performAndWait doesn't block main thread because it fires on OperationQueue`s background thread.
+         backgroundContext.performAndWait {
+           task(backgroundContext)
+@@ -188,8 +195,8 @@ public class DataController {
+     container.viewContext.automaticallyMergesChangesFromParent = true
+   }
+ 
+-  static func newBackgroundContext() -> NSManagedObjectContext {
+-    let backgroundContext = DataController.shared.container.newBackgroundContext()
++  private func makeBackgroundContext() -> NSManagedObjectContext {
++    let backgroundContext = container.newBackgroundContext()
+     // In theory, the merge policy should not matter
+     // since all operations happen on a synchronized operation queue.
+     // But in case of any bugs it's better to have one, so the app won't crash for users.
+@@ -197,9 +204,11 @@ public class DataController {
+     return backgroundContext
+   }
+ 
++  static func newBackgroundContext() -> NSManagedObjectContext {
++    return DataController.shared.makeBackgroundContext()
++  }
++
+   static func newBackgroundContextInMemory() -> NSManagedObjectContext {
+-    let backgroundContext = DataController.sharedInMemory.container.newBackgroundContext()
+-    backgroundContext.mergePolicy = NSMergePolicy.mergeByPropertyStoreTrump
+-    return backgroundContext
++    return DataController.sharedInMemory.makeBackgroundContext()
+   }
+ }
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
 index 3a3f2623..0a5a8153 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift

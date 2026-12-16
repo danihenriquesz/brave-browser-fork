@@ -1,7 +1,7 @@
 name: Mobile profile checks
 on:
   push:
-    branches: [master]
+    branches: [master, codex/live-profile-switch-wip]
     paths:
       - 'mobile/**'
       - '.github/workflows/mobile-checks.yml'
