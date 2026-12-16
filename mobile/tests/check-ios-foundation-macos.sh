@@ -4,6 +4,7 @@ core="${1:?Pass the prepared Brave Core directory}"
 here="$(cd "$(dirname "$0")" && pwd)"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
+df -h "$scratch"
 
 cat > "$scratch/SharedSupport.swift" <<'SWIFT'
 public enum AppInfo {
