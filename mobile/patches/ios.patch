@@ -105,11 +105,91 @@ index 0dfa3bcb..3580ede8 100644
        let preferPredicate = NSPredicate(format: "self == %@", windowId)
        conditions.prefersToActivateForTargetContentIdentifierPredicate = preferPredicate
      }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Menu.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Menu.swift
+index 3caf084b..40204a9d 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Menu.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Menu.swift
+@@ -35,14 +35,15 @@ extension BrowserViewController {
+         keyringStore = KeyringStore(
+           keyringService: keyringService,
+           walletService: walletService,
+-          rpcService: rpcService
++          rpcService: rpcService,
++          mobileProfile: self.profile.mobileProfile
+         )
+       }
+     }
+ 
+     var cryptoStore: CryptoStore? = walletStore?.cryptoStore
+     if cryptoStore == nil {
+-      cryptoStore = CryptoStore.from(profile: profile)
++      cryptoStore = CryptoStore.from(profile: profile, mobileProfile: self.profile.mobileProfile)
+     }
+ 
+     let vc = SettingsViewController(
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift
+index 71b2f62d..f0a08623 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift
+@@ -17,7 +17,7 @@ import os.log
+ 
+ extension WalletStore {
+   /// Creates a WalletStore based on the profile
+-  static func from(profile: any Profile) -> WalletStore? {
++  static func from(profile: any Profile, mobileProfile: MobileProfile) -> WalletStore? {
+     guard
+       let keyringService = BraveWallet.KeyringServiceFactory.get(profile: profile),
+       let rpcService = BraveWallet.JsonRpcServiceFactory.get(profile: profile),
+@@ -44,14 +44,15 @@ extension WalletStore {
+       solTxManagerProxy: solTxManagerProxy,
+       bitcoinWalletService: bitcoinWalletService,
+       zcashWalletService: zcashWalletService,
+-      cardanoWalletService: cardanoWalletService
++      cardanoWalletService: cardanoWalletService,
++      mobileProfile: mobileProfile
+     )
+   }
+ }
+ 
+ extension CryptoStore {
+   /// Creates a CryptoStore based on the profile
+-  static func from(profile: any Profile) -> CryptoStore? {
++  static func from(profile: any Profile, mobileProfile: MobileProfile) -> CryptoStore? {
+     guard
+       let keyringService = BraveWallet.KeyringServiceFactory.get(profile: profile),
+       let rpcService = BraveWallet.JsonRpcServiceFactory.get(profile: profile),
+@@ -78,7 +79,8 @@ extension CryptoStore {
+       solTxManagerProxy: solTxManagerProxy,
+       bitcoinWalletService: bitcoinWalletService,
+       zcashWalletService: zcashWalletService,
+-      cardanoWalletService: cardanoWalletService
++      cardanoWalletService: cardanoWalletService,
++      mobileProfile: mobileProfile
+     )
+   }
+ }
+@@ -95,7 +97,7 @@ extension BrowserViewController {
+       profile = profile.offTheRecordProfile
+     }
+     guard
+-      let walletStore = WalletStore.from(profile: profile)
++      let walletStore = WalletStore.from(profile: profile, mobileProfile: self.profile.mobileProfile)
+     else {
+       Logger.module.error("Failed to load wallet. One or more services were unavailable")
+       return nil
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-index 6f2db76d..57125f99 100644
+index 6f2db76d..929bc8db 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-@@ -1558,7 +1558,8 @@ public class BrowserViewController: UIViewController {
+@@ -348,6 +348,7 @@ public class BrowserViewController: UIViewController {
+       rewards: rewards,
+       braveCore: profileController,
+       profile: profileController.profile,
++      mobileProfile: profile.mobileProfile,
+       privateBrowsingManager: privateBrowsingManager,
+       tabCreationFactory: TabStateFactory.create
+     )
+@@ -1558,7 +1559,8 @@ public class BrowserViewController: UIViewController {
    private func checkCrashRestorationOrSetupTabs() {
      if crashedLastSession {
        // Make sure there's at least one real tab open
@@ -119,7 +199,7 @@ index 6f2db76d..57125f99 100644
        if !canRestoreTabs {
          tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          presentCrashReporterCalloutIfNeeded()
-@@ -1606,7 +1607,7 @@ public class BrowserViewController: UIViewController {
+@@ -1606,7 +1608,7 @@ public class BrowserViewController: UIViewController {
          self.presentCrashReporterCalloutIfNeeded()
        },
        noCallback: { _ in
@@ -128,6 +208,24 @@ index 6f2db76d..57125f99 100644
          self.tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          self.presentCrashReporterCalloutIfNeeded()
        }
+@@ -2695,7 +2697,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+       profile = profile.offTheRecordProfile
+     }
+     if let cryptoStore = self.walletStore?.cryptoStore
+-      ?? CryptoStore.from(profile: profile)
++      ?? CryptoStore.from(profile: profile, mobileProfile: self.profile.mobileProfile)
+     {
+       cryptoStore.rejectAllPendingWebpageRequests()
+     }
+@@ -2741,7 +2743,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+     }
+     guard
+       let cryptoStore = self.walletStore?.cryptoStore
+-        ?? CryptoStore.from(profile: profile)
++        ?? CryptoStore.from(profile: profile, mobileProfile: self.profile.mobileProfile)
+     else {
+       return false
+     }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
 index 1d6284a1..bce6b763 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
@@ -165,26 +263,36 @@ index 1d6284a1..bce6b763 100644
        let profilePath = FileManager.default.containerURL(
          forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-index 74619850..7ab84c53 100644
+index 74619850..f9450ebb 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-@@ -98,6 +98,7 @@ class TabManager: NSObject {
+@@ -98,6 +98,8 @@ class TabManager: NSObject {
    var tempTabs: [any TabState]?
    private weak var rewards: BraveRewards?
    private let profile: any Profile
 +  let sessionDataController: DataController
++  private let profileWebsiteDataStore: WKWebsiteDataStore
    private weak var tabGeneratorAPI: BraveTabGeneratorAPI?
    private var domainFrc = Domain.frc()
    private let syncedTabsQueue = DispatchQueue(label: "synced-tabs-queue")
-@@ -135,6 +136,7 @@ class TabManager: NSObject {
+@@ -127,6 +129,7 @@ class TabManager: NSObject {
+     rewards: BraveRewards?,
+     braveCore: BraveProfileController?,
+     profile: any Profile,
++    mobileProfile: MobileProfile = BrowserProfileSession.current,
+     privateBrowsingManager: PrivateBrowsingManager,
+     tabCreationFactory: @escaping (TabStateFactory.CreateTabParams) -> any TabState
+   ) {
+@@ -135,6 +138,8 @@ class TabManager: NSObject {
      self.windowId = windowId
      self.rewards = rewards
      self.profile = profile
 +    self.sessionDataController = DataController.shared
++    self.profileWebsiteDataStore = .mobileProfileStore(mobileProfile)
      self.tabGeneratorAPI = braveCore?.tabGeneratorAPI
      self.historyAPI = braveCore?.historyAPI
      self.privateBrowsingManager = privateBrowsingManager
-@@ -273,17 +275,21 @@ class TabManager: NSObject {
+@@ -273,17 +278,21 @@ class TabManager: NSObject {
    @MainActor private static func openBaseDomainsInAllWindows(
      isPrivate: Bool,
      excluding excludedTab: (any TabState)? = nil,
@@ -208,7 +316,7 @@ index 74619850..7ab84c53 100644
      return Set((openURLs + dormantURLs).compactMap { $0.urlToShred?.baseDomain })
    }
  
-@@ -322,7 +328,7 @@ class TabManager: NSObject {
+@@ -322,7 +331,7 @@ class TabManager: NSObject {
        "Creating a web view configuration with this flag enabled is not valid"
      )
      let configuration: WKWebViewConfiguration = .init()
@@ -217,7 +325,7 @@ index 74619850..7ab84c53 100644
      configuration.userContentController = WKUserContentController()
      configuration.prepareBraveConfiguration()
      return configuration
-@@ -347,7 +353,8 @@ class TabManager: NSObject {
+@@ -347,7 +356,8 @@ class TabManager: NSObject {
          tabId: $0.id,
          interactionState: $0.sessionData ?? Data(),
          title: $0.title ?? "",
@@ -227,7 +335,7 @@ index 74619850..7ab84c53 100644
        )
      })
  
-@@ -403,7 +410,7 @@ class TabManager: NSObject {
+@@ -403,7 +413,7 @@ class TabManager: NSObject {
      }
  
      if let tabId = tab?.id {
@@ -236,7 +344,7 @@ index 74619850..7ab84c53 100644
      }
  
      UIImpactFeedbackGenerator(style: .light).vibrate()
-@@ -427,7 +434,7 @@ class TabManager: NSObject {
+@@ -427,7 +437,7 @@ class TabManager: NSObject {
      }
  
      if let tabID = tab?.id {
@@ -245,7 +353,7 @@ index 74619850..7ab84c53 100644
      }
  
      guard let newSelectedTab = tab, let previousTab = previous,
-@@ -661,7 +668,7 @@ class TabManager: NSObject {
+@@ -661,7 +671,7 @@ class TabManager: NSObject {
        return
      }
      let allTabIds = allTabs.compactMap { $0.id }
@@ -254,7 +362,7 @@ index 74619850..7ab84c53 100644
    }
  
    @MainActor func configureTab(
-@@ -694,7 +701,8 @@ class TabManager: NSObject {
+@@ -694,7 +704,8 @@ class TabManager: NSObject {
          tabId: tab.id,
          title: Strings.newTab,
          tabURL: request?.url ?? TabManager.ntpInteralURL,
@@ -264,7 +372,7 @@ index 74619850..7ab84c53 100644
        )
      }
  
-@@ -762,7 +770,8 @@ class TabManager: NSObject {
+@@ -762,7 +773,8 @@ class TabManager: NSObject {
            return ($0.id, sessionData, $0.title ?? "", $0.visibleURL ?? TabManager.ntpInteralURL)
          }
          return nil
@@ -274,7 +382,7 @@ index 74619850..7ab84c53 100644
      )
    }
  
-@@ -776,7 +785,8 @@ class TabManager: NSObject {
+@@ -776,7 +788,8 @@ class TabManager: NSObject {
        tabId: tab.id,
        interactionState: tab.sessionData ?? Data(),
        title: tab.title ?? "",
@@ -284,7 +392,7 @@ index 74619850..7ab84c53 100644
      )
      if saveOrder {
        saveTabOrder()
-@@ -796,7 +806,9 @@ class TabManager: NSObject {
+@@ -796,7 +809,9 @@ class TabManager: NSObject {
      Task { @MainActor in
        // Private tabs use a non-persistent data store, so only regular tabs can keep a website's
        // persistent data alive across launches.
@@ -295,16 +403,16 @@ index 74619850..7ab84c53 100644
        let isSiteClosed: (URL) -> Bool = { url in
          guard let baseDomain = url.urlToShred?.baseDomain else { return false }
          return !openBaseDomains.contains(baseDomain)
-@@ -832,7 +844,7 @@ class TabManager: NSObject {
+@@ -832,7 +847,7 @@ class TabManager: NSObject {
        }
  
        // iterate over WKWebsiteDataStore data records
 -      let dataRecords = await WKWebsiteDataStore.default().dataRecords(
-+      let dataRecords = await WKWebsiteDataStore.activeProfileStore.dataRecords(
++      let dataRecords = await profileWebsiteDataStore.dataRecords(
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypesIncludingPrivate()
        )
        for record in dataRecords {
-@@ -906,7 +918,8 @@ class TabManager: NSObject {
+@@ -906,7 +921,8 @@ class TabManager: NSObject {
        // Ensure that no other tabs are open for this domain
        let openBaseDomains = Self.openBaseDomainsInAllWindows(
          isPrivate: tab.isPrivate,
@@ -314,7 +422,7 @@ index 74619850..7ab84c53 100644
        )
        guard !openBaseDomains.contains(baseDomain) else { return }
        // If the app terminates before this delayed task runs, it is recovered on startup at the
-@@ -927,7 +940,9 @@ class TabManager: NSObject {
+@@ -927,7 +943,9 @@ class TabManager: NSObject {
        let tabManager = tabManagersInConnectedWindows.first
      else { return }
      for isPrivate in [false, true] {
@@ -325,7 +433,7 @@ index 74619850..7ab84c53 100644
        guard !urls.isEmpty else { continue }
        tabManager.forgetDataForClosedTabs(
          urls: urls,
-@@ -944,7 +959,8 @@ class TabManager: NSObject {
+@@ -944,7 +962,8 @@ class TabManager: NSObject {
    ) {
      let openBaseDomains = Self.openBaseDomainsInAllWindows(
        isPrivate: isPrivate,
@@ -335,7 +443,7 @@ index 74619850..7ab84c53 100644
      )
      var checkedBaseDomains: Set<String> = []
      let urlsToShred = urls.compactMap(\.urlToShred).filter { url in
-@@ -987,7 +1003,9 @@ class TabManager: NSObject {
+@@ -987,7 +1006,9 @@ class TabManager: NSObject {
    }
  
    @MainActor private var tabManagersInOtherWindows: [TabManager] {
@@ -346,7 +454,7 @@ index 74619850..7ab84c53 100644
    }
  
    /// Closes the tabs whose URL matches `shouldClose` in this window.
-@@ -1038,7 +1056,10 @@ class TabManager: NSObject {
+@@ -1038,7 +1059,10 @@ class TabManager: NSObject {
      }
      let dormantWindowIds = Self.dormantWindowIds
      if !dormantWindowIds.isEmpty {
@@ -358,16 +466,16 @@ index 74619850..7ab84c53 100644
      }
    }
  
-@@ -1141,7 +1162,7 @@ class TabManager: NSObject {
+@@ -1141,7 +1165,7 @@ class TabManager: NSObject {
      let baseDomains = Set(urls.compactMap { $0.baseDomain })
      guard !baseDomains.isEmpty else { return }
  
 -    let dataStore = dataStore ?? WKWebsiteDataStore.default()
-+    let dataStore = dataStore ?? WKWebsiteDataStore.activeProfileStore
++    let dataStore = dataStore ?? profileWebsiteDataStore
      // Delete 1P data records
      await dataStore.deleteDataRecords(
        forDomains: baseDomains
-@@ -1240,10 +1261,10 @@ class TabManager: NSObject {
+@@ -1240,10 +1264,10 @@ class TabManager: NSObject {
      let wasInTabGroup = groupIDsByTabID[tab.id] != nil
      removeFromTabGroup(tab)
  
@@ -380,7 +488,7 @@ index 74619850..7ab84c53 100644
      }
  
      currentTabs = tabs(isPrivate: tab.isPrivate)
-@@ -1498,7 +1519,9 @@ class TabManager: NSObject {
+@@ -1498,7 +1522,9 @@ class TabManager: NSObject {
      if isRestoring { return }
  
      guard let screenshot = tab.screenshot else { return }
@@ -391,7 +499,7 @@ index 74619850..7ab84c53 100644
    }
  
    @MainActor fileprivate var restoreTabsInternal: (any TabState)? {
-@@ -1511,13 +1534,13 @@ class TabManager: NSObject {
+@@ -1511,13 +1537,13 @@ class TabManager: NSObject {
      {
        // To avoid db problems, we first retrieve fresh tabs(on main thread context)
        // then delete old tabs(background thread context)
@@ -408,7 +516,7 @@ index 74619850..7ab84c53 100644
      }
  
      savedTabs = savedTabs.filter({ $0.sessionWindow?.windowId == windowId })
-@@ -1556,7 +1579,7 @@ class TabManager: NSObject {
+@@ -1556,7 +1582,7 @@ class TabManager: NSObject {
            shouldShredDomain(tabURL, savedTab.isPrivate)
          {
            // Delete SessionTab to prevent restore next launch
@@ -417,7 +525,7 @@ index 74619850..7ab84c53 100644
            // Don't restore this tab, it will be Shred after setup
            continue
          }
-@@ -1616,7 +1639,7 @@ class TabManager: NSObject {
+@@ -1616,7 +1642,7 @@ class TabManager: NSObject {
    }
  
    func restoreTab(_ tab: some TabState) {
@@ -426,7 +534,7 @@ index 74619850..7ab84c53 100644
        if let tabURL = tab.visibleURL {
          let request =
            InternalURL.isValid(url: tabURL)
-@@ -1774,7 +1797,8 @@ class TabManager: NSObject {
+@@ -1774,7 +1800,8 @@ class TabManager: NSObject {
        return nil
      }
  
@@ -436,7 +544,7 @@ index 74619850..7ab84c53 100644
        !recentlyClosedURL.isNewTabURL
      else {
        return nil
-@@ -1840,7 +1864,8 @@ extension TabManager {
+@@ -1840,7 +1867,8 @@ extension TabManager {
        groupId: group.id,
        windowId: windowId,
        title: title,
@@ -446,7 +554,7 @@ index 74619850..7ab84c53 100644
      )
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
      return group
-@@ -1852,7 +1877,7 @@ extension TabManager {
+@@ -1852,7 +1880,7 @@ extension TabManager {
      guard !tabs.isEmpty, tabGroups.contains(group) else { return }
  
      assign(tabs, to: group)
@@ -455,7 +563,7 @@ index 74619850..7ab84c53 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1864,7 +1889,7 @@ extension TabManager {
+@@ -1864,7 +1892,7 @@ extension TabManager {
      else { return }
  
      tabGroups[index].title = title
@@ -464,7 +572,7 @@ index 74619850..7ab84c53 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1877,7 +1902,7 @@ extension TabManager {
+@@ -1877,7 +1905,7 @@ extension TabManager {
      let tabID = UUID()
      groupIDsByTabID[tabID] = group.id
      let tab = addTab(afterTab: tabs(in: group).last, id: tabID, isPrivate: false)
@@ -473,7 +581,7 @@ index 74619850..7ab84c53 100644
      selectTab(tab)
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
      return tab
-@@ -1889,7 +1914,7 @@ extension TabManager {
+@@ -1889,7 +1917,7 @@ extension TabManager {
  
      groupIDsByTabID = groupIDsByTabID.filter { $0.value != group.id }
      tabGroups.removeAll(where: { $0.id == group.id })
@@ -482,7 +590,7 @@ index 74619850..7ab84c53 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1922,7 +1947,7 @@ extension TabManager {
+@@ -1922,7 +1950,7 @@ extension TabManager {
      }
      tabGroups = restoredGroups.sorted(by: { $0.index < $1.index }).map(\.group)
      // Groups whose tabs were all discarded (e.g. by auto close) shouldn't linger, in any window
@@ -491,15 +599,17 @@ index 74619850..7ab84c53 100644
    }
  
    private func groupableTabs(from tabs: [any TabState]) -> [any TabState] {
-@@ -2024,6 +2049,12 @@ extension WKWebViewConfiguration {
+@@ -2024,6 +2052,14 @@ extension WKWebViewConfiguration {
  }
  
  extension WKWebsiteDataStore {
 +  // Match Chromium's lowercase UUID profile name, even on the legacy WebView path.
-+  static let activeProfileStore: WKWebsiteDataStore = {
-+    guard let id = BrowserProfileSession.current.id else { return .default() }
++  static func mobileProfileStore(_ profile: MobileProfile) -> WKWebsiteDataStore {
++    guard let id = profile.id else { return .default() }
 +    return WKWebsiteDataStore(forIdentifier: id)
-+  }()
++  }
++
++  static let activeProfileStore = mobileProfileStore(BrowserProfileSession.current)
 +
    @MainActor fileprivate func deleteDataRecords(forDomain domain: String) async {
      await deleteDataRecords(forDomains: Set([domain]))
@@ -829,8 +939,56 @@ index 0123fd42..2cc8a30f 100644
      )
    }
  }
+diff --git a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/CryptoStore.swift b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/CryptoStore.swift
+index 624a80d2..b6dfbf10 100644
+--- a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/CryptoStore.swift
++++ b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/CryptoStore.swift
+@@ -8,6 +8,7 @@ import BraveUI
+ import Combine
+ import Data
+ import Preferences
++import Shared
+ 
+ enum PendingRequest: Equatable {
+   case transactions([BraveWallet.TransactionInfo])
+@@ -104,6 +105,7 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
+   private let bitcoinWalletService: BraveWalletBitcoinWalletService
+   private let zcashWalletService: BraveWalletZCashWalletService
+   private let cardanoWalletService: BraveWalletCardanoWalletService
++  private let mobileProfile: MobileProfile
+   private let userAssetManager: WalletUserAssetManager
+   private var isUpdatingUserAssets: Bool = false
+   private var autoDiscoveredAssets: [BraveWallet.BlockchainToken] = []
+@@ -125,7 +127,8 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
+     bitcoinWalletService: BraveWalletBitcoinWalletService,
+     zcashWalletService: BraveWalletZCashWalletService,
+     cardanoWalletService: BraveWalletCardanoWalletService,
+-    origin: URLOrigin? = nil
++    origin: URLOrigin? = nil,
++    mobileProfile: MobileProfile = BrowserProfileSession.current
+   ) {
+     self.keyringService = keyringService
+     self.rpcService = rpcService
+@@ -138,6 +141,7 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
+     self.bitcoinWalletService = bitcoinWalletService
+     self.zcashWalletService = zcashWalletService
+     self.cardanoWalletService = cardanoWalletService
++    self.mobileProfile = mobileProfile
+     self.userAssetManager = WalletUserAssetManager(
+       keyringService: keyringService,
+       rpcService: rpcService,
+@@ -457,7 +461,8 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
+     keyringService: keyringService,
+     walletService: walletService,
+     rpcService: rpcService,
+-    txService: txService
++    txService: txService,
++    mobileProfile: mobileProfile
+   )
+ 
+   func prepare(isInitialOpen: Bool = false) {
 diff --git a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift
-index e92fe984..d31a4aa5 100644
+index e92fe984..523caa16 100644
 --- a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift
 +++ b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift
 @@ -11,6 +11,7 @@ import Foundation
@@ -841,15 +999,175 @@ index e92fe984..d31a4aa5 100644
  import Strings
  import SwiftUI
  
-@@ -846,7 +847,7 @@ public class KeyringStore: ObservableObject, WalletObserverStore {
+@@ -181,6 +182,7 @@ public class KeyringStore: ObservableObject, WalletObserverStore {
+   private let rpcService: BraveWalletJsonRpcService
+   private var cancellable: AnyCancellable?
+   private let keychain: KeychainType
++  private let passwordKeychainKey: String
+   private var keyringServiceObserver: KeyringServiceObserver?
+   private var rpcServiceObserver: JsonRpcServiceObserver?
+ 
+@@ -192,12 +194,14 @@ public class KeyringStore: ObservableObject, WalletObserverStore {
+     keyringService: BraveWalletKeyringService,
+     walletService: BraveWalletBraveWalletService,
+     rpcService: BraveWalletJsonRpcService,
+-    keychain: KeychainType = Keychain()
++    keychain: KeychainType = Keychain(),
++    mobileProfile: MobileProfile = BrowserProfileSession.current
+   ) {
+     self.keyringService = keyringService
+     self.walletService = walletService
+     self.rpcService = rpcService
+     self.keychain = keychain
++    self.passwordKeychainKey = mobileProfile.walletPasswordKey
+ 
+     setupObservers()
+ 
+@@ -846,12 +850,10 @@ public class KeyringStore: ObservableObject, WalletObserverStore {
  
    // MARK: - Keychain
  
 -  static let passwordKeychainKey = "brave-wallet-password"
-+  static let passwordKeychainKey = BrowserProfileSession.current.walletPasswordKey
- 
+-
    /// Stores the users wallet password in the keychain so that they may unlock using biometrics/passcode
    func storePasswordInKeychain(_ password: String) -> OSStatus {
+     var osStatus = keychain.storePasswordInKeychain(
+-      key: Self.passwordKeychainKey,
++      key: passwordKeychainKey,
+       password: password
+     )
+     if osStatus == errSecDuplicateItem {
+@@ -859,7 +861,7 @@ public class KeyringStore: ObservableObject, WalletObserverStore {
+       // Remove existing stored password & store updated password.
+       resetKeychainStoredPassword()
+       osStatus = keychain.storePasswordInKeychain(
+-        key: Self.passwordKeychainKey,
++        key: passwordKeychainKey,
+         password: password
+       )
+     }
+@@ -868,17 +870,17 @@ public class KeyringStore: ObservableObject, WalletObserverStore {
+ 
+   @discardableResult
+   func resetKeychainStoredPassword() -> Bool {
+-    keychain.resetPasswordInKeychain(key: Self.passwordKeychainKey)
++    keychain.resetPasswordInKeychain(key: passwordKeychainKey)
+   }
+ 
+   var isKeychainPasswordStored: Bool {
+-    keychain.isPasswordStoredInKeychain(key: Self.passwordKeychainKey)
++    keychain.isPasswordStoredInKeychain(key: passwordKeychainKey)
+   }
+ 
+   /// Retreives a users stored wallet password using biometrics or passcode or nil if they have not saved
+   /// it to the keychain
+   func retrievePasswordFromKeychain() -> String? {
+-    keychain.getPasswordFromKeychain(key: Self.passwordKeychainKey)
++    keychain.getPasswordFromKeychain(key: passwordKeychainKey)
+   }
+ }
+ 
+diff --git a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/SettingsStore.swift b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/SettingsStore.swift
+index 34453131..bea256d7 100644
+--- a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/SettingsStore.swift
++++ b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/SettingsStore.swift
+@@ -9,6 +9,7 @@ import Data
+ import Foundation
+ import LocalAuthentication
+ import Preferences
++import Shared
+ 
+ public class SettingsStore: ObservableObject, WalletObserverStore {
+   /// The number of minutes to wait until the Brave Wallet is automatically locked
+@@ -27,7 +28,7 @@ public class SettingsStore: ObservableObject, WalletObserverStore {
+   }
+ 
+   private var isPasswordStoredInKeychain: Bool {
+-    keychain.isPasswordStoredInKeychain(key: KeyringStore.passwordKeychainKey)
++    keychain.isPasswordStoredInKeychain(key: passwordKeychainKey)
+   }
+ 
+   /// The current default base currency code
+@@ -130,6 +131,7 @@ public class SettingsStore: ObservableObject, WalletObserverStore {
+   private let rpcService: BraveWalletJsonRpcService
+   private let txService: BraveWalletTxService
+   private let keychain: KeychainType
++  private let passwordKeychainKey: String
+   private var keyringServiceObserver: KeyringServiceObserver?
+   private var walletServiceObserver: WalletServiceObserver?
+ 
+@@ -142,13 +144,15 @@ public class SettingsStore: ObservableObject, WalletObserverStore {
+     walletService: BraveWalletBraveWalletService,
+     rpcService: BraveWalletJsonRpcService,
+     txService: BraveWalletTxService,
+-    keychain: KeychainType = Keychain()
++    keychain: KeychainType = Keychain(),
++    mobileProfile: MobileProfile = BrowserProfileSession.current
+   ) {
+     self.keyringService = keyringService
+     self.walletService = walletService
+     self.rpcService = rpcService
+     self.txService = txService
+     self.keychain = keychain
++    self.passwordKeychainKey = mobileProfile.walletPasswordKey
+     self.setupObservers()
+   }
+ 
+@@ -209,7 +213,7 @@ public class SettingsStore: ObservableObject, WalletObserverStore {
+   func reset() {
+     walletService.reset()
+ 
+-    keychain.resetPasswordInKeychain(key: KeyringStore.passwordKeychainKey)
++    keychain.resetPasswordInKeychain(key: passwordKeychainKey)
+     for coin in WalletConstants.supportedCoinTypes() {
+       Domain.clearAllWalletPermissions(for: coin)
+       Preferences.Wallet.reset(for: coin)
+diff --git a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/WalletStore.swift b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/WalletStore.swift
+index 17f01b7a..c2d2d622 100644
+--- a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/WalletStore.swift
++++ b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/WalletStore.swift
+@@ -8,11 +8,13 @@ import BraveUI
+ import Combine
+ import Foundation
+ import Preferences
++import Shared
+ 
+ /// The main wallet store
+ public class WalletStore {
+ 
+   public let keyringStore: KeyringStore
++  private let mobileProfile: MobileProfile
+   public var cryptoStore: CryptoStore?
+   /// The origin of the active tab (if applicable). Used for fetching/selecting network for the DApp origin.
+   public var origin: URLOrigin? {
+@@ -73,12 +75,15 @@ public class WalletStore {
+     solTxManagerProxy: BraveWalletSolanaTxManagerProxy,
+     bitcoinWalletService: BraveWalletBitcoinWalletService,
+     zcashWalletService: BraveWalletZCashWalletService,
+-    cardanoWalletService: BraveWalletCardanoWalletService
++    cardanoWalletService: BraveWalletCardanoWalletService,
++    mobileProfile: MobileProfile = BrowserProfileSession.current
+   ) {
++    self.mobileProfile = mobileProfile
+     self.keyringStore = .init(
+       keyringService: keyringService,
+       walletService: walletService,
+-      rpcService: rpcService
++      rpcService: rpcService,
++      mobileProfile: mobileProfile
+     )
+     self.setUp(
+       keyringService: keyringService,
+@@ -140,7 +145,8 @@ public class WalletStore {
+             bitcoinWalletService: bitcoinWalletService,
+             zcashWalletService: zcashWalletService,
+             cardanoWalletService: cardanoWalletService,
+-            origin: self.origin
++            origin: self.origin,
++            mobileProfile: self.mobileProfile
+           )
+           if let cryptoStore = self.cryptoStore {
+             Task {
 diff --git a/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift b/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift
 index 91c6f13c..553145f3 100644
 --- a/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift
@@ -1664,3 +1982,48 @@ index 3a3f2623..7da77ddb 100644
        writePreferenceValue: { container, key, value in
          if let value = value {
            container.setValue(value.rawValue, forKey: key)
+diff --git a/ios/brave-ios/Tests/BraveWalletTests/KeyringStoreTests.swift b/ios/brave-ios/Tests/BraveWalletTests/KeyringStoreTests.swift
+index ce10cdf4..18b30546 100644
+--- a/ios/brave-ios/Tests/BraveWalletTests/KeyringStoreTests.swift
++++ b/ios/brave-ios/Tests/BraveWalletTests/KeyringStoreTests.swift
+@@ -5,6 +5,7 @@
+ 
+ import BraveCore
+ import Combine
++import Shared
+ import XCTest
+ 
+ @testable import BraveWallet
+@@ -13,6 +14,32 @@ class KeyringStoreTests: XCTestCase {
+ 
+   private var cancellables: Set<AnyCancellable> = .init()
+ 
++  @MainActor func testWalletPasswordsUseTheirOwnProfileKeys() throws {
++    var catalog = MobileProfiles(personal: "Personal")
++    let firstProfile = try catalog.add("First")
++    let secondProfile = try catalog.add("Second")
++    let (keyringService, rpcService, walletService) = setupServices()
++    let keychain = TestableKeychain()
++    var savedKeys = [String]()
++    keychain._storePasswordInKeychain = { key, _ in
++      savedKeys.append(key)
++      return 0
++    }
++
++    let first = KeyringStore(
++      keyringService: keyringService, walletService: walletService, rpcService: rpcService,
++      keychain: keychain, mobileProfile: firstProfile
++    )
++    let second = KeyringStore(
++      keyringService: keyringService, walletService: walletService, rpcService: rpcService,
++      keychain: keychain, mobileProfile: secondProfile
++    )
++    _ = first.storePasswordInKeychain("first-password")
++    _ = second.storePasswordInKeychain("second-password")
++    XCTAssertEqual(savedKeys, [firstProfile.walletPasswordKey, secondProfile.walletPasswordKey])
++    XCTAssertNotEqual(firstProfile.walletPasswordKey, secondProfile.walletPasswordKey)
++  }
++
+   private func setupServices() -> (
+     BraveWallet.TestKeyringService, BraveWallet.TestJsonRpcService,
+     BraveWallet.TestBraveWalletService

@@ -44,6 +44,37 @@ swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   -o "$scratch/profile-preferences"
 DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-preferences"
 
+# Exercise the production keychain methods with a fake keychain and two profiles.
+python3 - "$core" "$scratch" <<'PY'
+from pathlib import Path
+import sys
+
+core, scratch = map(Path, sys.argv[1:])
+wallet = core / "ios/brave-ios/Sources/BraveWallet"
+keychain = (wallet / "Keychain.swift").read_text()
+protocol = keychain[keychain.index("public protocol KeychainType:"):keychain.index("\n\npublic class Keychain:")]
+source = (wallet / "Crypto/Stores/KeyringStore.swift").read_text()
+assignment = "self.passwordKeychainKey = mobileProfile.walletPasswordKey"
+if source.count(assignment) != 1:
+    raise SystemExit("Could not find the profile-bound keychain initializer")
+start = source.index("  // MARK: - Keychain")
+end = source.index("\n}\n\nextension KeyringStore:", start)
+methods = source[start:end]
+(scratch / "WalletKeyringFixture.swift").write_text(
+    "import Foundation\nimport Security\nimport Shared\n" + protocol + "\n"
+    + "final class WalletKeyringFixture {\n"
+    + "  private let keychain: KeychainType\n"
+    + "  private let passwordKeychainKey: String\n"
+    + "  init(keychain: KeychainType, mobileProfile: MobileProfile) {\n"
+    + "    self.keychain = keychain\n    " + assignment + "\n  }\n"
+    + methods + "\n}\n"
+)
+PY
+swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
+  "$scratch/WalletKeyringFixture.swift" "$here/MacWalletProfileTests.swift" \
+  -o "$scratch/profile-wallet"
+DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-wallet"
+
 # Use the actual data and session code with Brave's Core Data model. UIKit and
 # iOS-only file protection are adapted for this macOS regression test.
 python3 - "$core" "$scratch" <<'PY'

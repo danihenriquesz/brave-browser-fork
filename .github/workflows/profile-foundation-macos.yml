@@ -6,6 +6,7 @@ on:
       - 'mobile/patches/ios.patch'
       - 'mobile/tests/*Preferences*'
       - 'mobile/tests/*DataController*'
+      - 'mobile/tests/*WalletProfile*'
       - 'mobile/tests/check-ios-foundation-macos.sh'
       - '.github/workflows/profile-foundation-macos.yml'
 permissions:
@@ -31,6 +32,8 @@ jobs:
             /ios/brave-ios/Sources/Data/models/SessionTabGroup.swift \
             /ios/brave-ios/Sources/Data/models/SessionWindow.swift \
             /ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel/contents \
+            /ios/brave-ios/Sources/BraveWallet/Keychain.swift \
+            /ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift \
             /ios/brave-ios/Sources/Preferences/Preferences.swift
           git -C "$core" checkout --quiet HEAD
           git -C "$core" apply \
@@ -38,6 +41,7 @@ jobs:
             --include=ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTab.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTabGroup.swift \
+            --include=ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift \
             --include=ios/brave-ios/Sources/Preferences/Preferences.swift \
             "$GITHUB_WORKSPACE/mobile/patches/ios.patch"
       - name: Exercise profile data and preferences
