@@ -161,7 +161,7 @@ start = source.index("  private static var profileManagers:")
 end = source.index("  static let securityToken", start)
 (scratch / "UserScriptManagerFixture.swift").write_text(
     "import Foundation\nclass UserScriptManager {\n" + source[start:end]
-    + "  var isWalletCreated = false\n}\n"
+    + "  private var profileName = \"Default\"\n  var isWalletCreated = false\n}\n"
 )
 PY
 swiftc -parse-as-library "$scratch/UserScriptManagerFixture.swift" \

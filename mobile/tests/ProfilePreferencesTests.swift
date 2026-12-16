@@ -83,6 +83,10 @@ struct ProfilePreferencesTests {
 
     theme.value = "work"
     optional.value = "work value"
+    let workDefaults = UserDefaults(suiteName: work.defaultsSuite!)!
+    precondition(theme.read(in: Preferences.applicationContainer) == "personal")
+    precondition(theme.read(in: workDefaults) == "work")
+    precondition(theme.read(in: nil) == "default")
     precondition(personalNotifications == 0)
     BrowserProfileSession.setCurrent(personal)
     try Preferences.activateProfile(personal)

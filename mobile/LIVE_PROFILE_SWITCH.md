@@ -25,7 +25,7 @@ Remaining work:
   still consult `DataController.shared` or global `Preferences` when they run.
   Preference observer filtering and profile-bound tab stores do not by
   themselves prevent a delayed callback from writing to the wrong profile.
-  `UserScriptManager` also still reads some global preference values.
+  Other script helpers and background services may still read global values.
 - Integrate per-profile state across all iPad scenes, CarPlay, search, news,
   wallet, sync, downloads and cleanup. Release inactive cached profiles safely
   before deleting one.

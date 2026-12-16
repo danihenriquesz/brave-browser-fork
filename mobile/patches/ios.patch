@@ -1014,10 +1014,10 @@ index 74619850..c399345b 100644
      await deleteDataRecords(forDomains: Set([domain]))
    }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
-index a44ad9ae..d4b061ea 100644
+index a44ad9ae..2b49e94f 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
-@@ -14,7 +14,16 @@ import os.log
+@@ -14,26 +14,43 @@ import os.log
  private class ScriptLoader: TabContentScriptLoader {}
  
  class UserScriptManager {
@@ -1029,12 +1029,153 @@ index a44ad9ae..d4b061ea 100644
 +    let key = profile.originalProfile.name
 +    if let manager = profileManagers[key] { return manager }
 +    let manager = UserScriptManager()
++    manager.profileName = key
 +    profileManagers[key] = manager
 +    return manager
 +  }
  
    static let securityToken = ScriptLoader.uniqueID
    static let walletSolanaNameSpace = "W\(ScriptLoader.uniqueID)"
+ 
++  private var profileName = "Default"
++  private lazy var profileDefaults: UserDefaults? = {
++    if self.profileName == "Default" { return Preferences.applicationContainer }
++    guard let id = UUID(uuidString: self.profileName) else { return nil }
++    return UserDefaults(suiteName: MobileProfile.defaultsSuite(for: id))
++  }()
++
+   private var alwaysEnabledScripts: [ScriptType] {
+     var scripts: [ScriptType] = [
+       .faviconFetcher,
+       .nightMode,
+     ]
+ 
+-    if Preferences.UserScript.playlist.value {
++    if Preferences.UserScript.playlist.read(in: profileDefaults) {
+       scripts.append(.playlist)
+     }
+ 
+-    if Preferences.UserScript.youtubeQuality.value {
++    if Preferences.UserScript.youtubeQuality.read(in: profileDefaults) {
+       scripts.append(.youtubeQuality)
+     }
+ 
+-    if Preferences.UserScript.leo.value {
++    if Preferences.UserScript.leo.read(in: profileDefaults) {
+       scripts.append(.braveLeoAIChat)
+     }
+ 
+@@ -41,8 +58,8 @@ class UserScriptManager {
+   }
+ 
+   /// Scripts that are loaded after `staticScripts`
+-  private let dynamicScripts: [ScriptType: WKUserScript] = {
+-    ScriptType.allCases.reduce(into: [:]) { $0[$1] = $1.script }
++  private lazy var dynamicScripts: [ScriptType: WKUserScript] = {
++    ScriptType.allCases.reduce(into: [:]) { $0[$1] = $1.script(in: self.profileDefaults) }
+   }()
+ 
+   /// Scripts that are web-packed and should be loaded after `baseScripts` but before `dynamicScripts`
+@@ -126,33 +143,34 @@ class UserScriptManager {
+     case braveLeoAIChat
+     case braveTranslate
+ 
+-    fileprivate var script: WKUserScript? {
++    fileprivate func script(in profileDefaults: UserDefaults?) -> WKUserScript? {
+       switch self {
+       // Conditionally enabled scripts
+       case .cookieBlocking:
+-        return Preferences.UserScript.cookieBlocking.value
++        return Preferences.UserScript.cookieBlocking.read(in: profileDefaults)
+           ? loadScript(named: "CookieControlScript") : nil
+       case .mediaBackgroundPlay:
+-        return Preferences.UserScript.mediaBackgroundPlay.value
++        return Preferences.UserScript.mediaBackgroundPlay.read(in: profileDefaults)
+           ? loadScript(named: "MediaBackgroundingScript") : nil
+       case .playlistMediaSource:
+-        return Preferences.UserScript.mediaSource.value
++        return Preferences.UserScript.mediaSource.read(in: profileDefaults)
+           ? loadScript(named: "PlaylistSwizzlerScript") : nil
+-      case .deAmp: return Preferences.UserScript.deAmp.value ? DeAmpScriptHandler.userScript : nil
++      case .deAmp:
++        return Preferences.UserScript.deAmp.read(in: profileDefaults) ? DeAmpScriptHandler.userScript : nil
+       case .requestBlocking:
+-        return Preferences.UserScript.requestBlocking.value
++        return Preferences.UserScript.requestBlocking.read(in: profileDefaults)
+           ? RequestBlockingContentScriptHandler.userScript : nil
+       case .trackerProtectionStats:
+-        return Preferences.UserScript.trackingProtectionStats.value
++        return Preferences.UserScript.trackingProtectionStats.read(in: profileDefaults)
+           ? ContentBlockerHelper.userScript : nil
+       case .ethereumProvider:
+-        return Preferences.UserScript.ethereumProvider.value
++        return Preferences.UserScript.ethereumProvider.read(in: profileDefaults)
+           ? EthereumProviderScriptHandler.userScript : nil
+       case .solanaProvider:
+-        return Preferences.UserScript.solanaProvider.value
++        return Preferences.UserScript.solanaProvider.read(in: profileDefaults)
+           ? SolanaProviderScriptHandler.userScript : nil
+       case .cardanoProvider:
+-        return Preferences.UserScript.cardanoProvider.value
++        return Preferences.UserScript.cardanoProvider.read(in: profileDefaults)
+           ? CardanoProviderScriptHandler.userScript : nil
+       case .searchResultAd: return BraveSearchResultAdScriptHandler.userScript
+ 
+@@ -160,14 +178,14 @@ class UserScriptManager {
+       case .faviconFetcher: return FaviconScriptHandler.userScript
+       case .nightMode: return DarkReaderScriptHandler.userScript
+       case .playlist:
+-        return Preferences.UserScript.playlist.value ? PlaylistScriptHandler.userScript : nil
++        return Preferences.UserScript.playlist.read(in: profileDefaults) ? PlaylistScriptHandler.userScript : nil
+       case .youtubeQuality:
+-        return Preferences.UserScript.youtubeQuality.value
++        return Preferences.UserScript.youtubeQuality.read(in: profileDefaults)
+           ? YoutubeQualityScriptHandler.userScript : nil
+       case .braveLeoAIChat:
+-        return Preferences.UserScript.leo.value ? BraveLeoScriptHandler.userScript : nil
++        return Preferences.UserScript.leo.read(in: profileDefaults) ? BraveLeoScriptHandler.userScript : nil
+       case .braveTranslate:
+-        return Preferences.UserScript.translate.value && FeatureList.kBraveTranslateEnabled.enabled
++        return Preferences.UserScript.translate.read(in: profileDefaults) && FeatureList.kBraveTranslateEnabled.enabled
+           ? BraveTranslateScriptHandler.userScript : nil
+       }
+     }
+@@ -283,7 +301,7 @@ class UserScriptManager {
+     tab: any TabState
+   ) {
+     if FeatureList.kUseProfileWebViewConfiguration.enabled
+-      || Preferences.UserScript.blockAllScripts.value
++      || Preferences.UserScript.blockAllScripts.read(in: profileDefaults)
+     {
+       return
+     }
+@@ -339,7 +357,7 @@ class UserScriptManager {
+     customScripts: Set<UserScriptType>
+   ) {
+     if FeatureList.kUseProfileWebViewConfiguration.enabled
+-      || Preferences.UserScript.blockAllScripts.value
++      || Preferences.UserScript.blockAllScripts.read(in: profileDefaults)
+     {
+       return
+     }
+@@ -397,7 +415,7 @@ class UserScriptManager {
+       // Inject SolanaWeb3Script.js
+       if !tab.isPrivate,
+         isSolProviderEnabled,
+-        let solanaWeb3Script = Preferences.UserScript.solanaProvider.value
++        let solanaWeb3Script = Preferences.UserScript.solanaProvider.read(in: self.profileDefaults)
+           ? self.walletSolanaWeb3Script : nil
+       {
+         scriptController.addUserScript(solanaWeb3Script)
+@@ -418,7 +436,7 @@ class UserScriptManager {
+ 
+       if !tab.isPrivate,
+         isSolProviderEnabled,
+-        let walletStandardScript = Preferences.UserScript.solanaProvider.value
++        let walletStandardScript = Preferences.UserScript.solanaProvider.read(in: self.profileDefaults)
+           ? self.walletSolanaWalletStandardScript : nil
+       {
+         scriptController.addUserScript(walletStandardScript)
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift b/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift
 index f90b6b27..6a69f3df 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/ClientPreferences.swift
@@ -2201,7 +2342,7 @@ index 3c505ec6..ac19bd74 100644
        all(where: predicate, context: context)?.forEach {
          context.delete($0)
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
-index 3a3f2623..b2ccf8fc 100644
+index 3a3f2623..7a6e3034 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift
 +++ b/ios/brave-ios/Sources/Preferences/Preferences.swift
 @@ -12,13 +12,96 @@ import os.log
@@ -2305,7 +2446,7 @@ index 3a3f2623..b2ccf8fc 100644
  @objc public protocol PreferencesObserver: AnyObject {
    /// A preference value was changed for some given preference key
    func preferencesDidChange(for key: String)
-@@ -30,30 +113,49 @@ extension Preferences {
+@@ -30,30 +113,55 @@ extension Preferences {
    ///
    /// `ValueType` defines the type of value that will stored in the UserDefaults object
    public class Option<ValueType: Equatable>: ObservableObject {
@@ -2361,10 +2502,16 @@ index 3a3f2623..b2ccf8fc 100644
 -      observers.insert(object)
 +      observers.removeAll { $0.value == nil }
 +      observers.append(Observer(object, profileID: BrowserProfileSession.current.id))
++    }
++
++    /// Reads this option from an explicitly selected store without rebinding it.
++    public func read(in container: UserDefaults?) -> ValueType {
++      guard let container else { return defaultValue }
++      return readPreferenceValue(container, key)
      }
      /// The key used for getting/setting the value in `UserDefaults`
      public let key: String
-@@ -70,14 +172,40 @@ extension Preferences {
+@@ -70,14 +178,40 @@ extension Preferences {
        key: String,
        initialValue: ValueType,
        defaultValue: ValueType,
@@ -2406,7 +2553,7 @@ index 3a3f2623..b2ccf8fc 100644
      }
    }
  }
-@@ -87,14 +215,19 @@ extension Preferences.Option {
+@@ -87,14 +221,19 @@ extension Preferences.Option {
    private convenience init(
      key: String,
      defaultValue: ValueType,
@@ -2430,7 +2577,7 @@ index 3a3f2623..b2ccf8fc 100644
        writePreferenceValue: { $0.set($2, forKey: $1) }
      )
    }
-@@ -102,7 +235,7 @@ extension Preferences.Option {
+@@ -102,7 +241,7 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -2439,7 +2586,7 @@ index 3a3f2623..b2ccf8fc 100644
    ) where ValueType: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -110,7 +243,7 @@ extension Preferences.Option {
+@@ -110,7 +249,7 @@ extension Preferences.Option {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2448,7 +2595,7 @@ index 3a3f2623..b2ccf8fc 100644
    ) where V: UserDefaultsEncodable, ValueType == [V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -118,7 +251,7 @@ extension Preferences.Option {
+@@ -118,7 +257,7 @@ extension Preferences.Option {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -2457,7 +2604,7 @@ index 3a3f2623..b2ccf8fc 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -129,14 +262,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -129,14 +268,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    private convenience init<V>(
      key: String,
      defaultValue: ValueType,
@@ -2481,7 +2628,7 @@ index 3a3f2623..b2ccf8fc 100644
        writePreferenceValue: { container, key, value in
          if let value = value {
            container.set(value, forKey: key)
-@@ -150,7 +288,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -150,7 +294,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2490,7 +2637,7 @@ index 3a3f2623..b2ccf8fc 100644
    ) where ValueType == V?, V: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -158,7 +296,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -158,7 +302,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -2499,7 +2646,7 @@ index 3a3f2623..b2ccf8fc 100644
    ) where V: UserDefaultsEncodable, ValueType == [V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -166,7 +304,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -166,7 +310,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -2508,7 +2655,7 @@ index 3a3f2623..b2ccf8fc 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -177,9 +315,10 @@ extension Preferences.Option {
+@@ -177,9 +321,10 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -2521,7 +2668,7 @@ index 3a3f2623..b2ccf8fc 100644
        if let rawValue = (container.value(forKey: key) as? ValueType.RawValue) {
          if let value = ValueType(rawValue: rawValue) {
            return value
-@@ -190,12 +329,14 @@ extension Preferences.Option {
+@@ -190,12 +335,14 @@ extension Preferences.Option {
          }
        }
        return `default`
@@ -2539,7 +2686,7 @@ index 3a3f2623..b2ccf8fc 100644
        writePreferenceValue: { $0.setValue($2.rawValue, forKey: $1) }
      )
    }
-@@ -205,19 +346,22 @@ extension Preferences.Option {
+@@ -205,19 +352,22 @@ extension Preferences.Option {
    public convenience init<R>(
      key: String,
      default: ValueType,

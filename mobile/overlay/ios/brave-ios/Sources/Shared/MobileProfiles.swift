@@ -26,7 +26,11 @@ public struct MobileProfile: Codable, Equatable, Identifiable, Sendable {
   }
 
   public var defaultsSuite: String? {
-    id.map { "brave.mobile.profile." + $0.uuidString.lowercased() }
+    id.map { Self.defaultsSuite(for: $0) }
+  }
+
+  public static func defaultsSuite(for id: UUID) -> String {
+    "brave.mobile.profile." + id.uuidString.lowercased()
   }
 }
 
