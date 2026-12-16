@@ -27,6 +27,8 @@ service_key_aichat=dummy
 service_key_search=dummy
 service_key_stt=dummy
 gn_args_brave_ios_developer_options_code=dummy
+# iOS framework links do not produce this optional copy of the binary.
+gn_args_save_unstripped_output=false
 BRAVE_CONFIG
 fi
 cd "$root/src/brave"
