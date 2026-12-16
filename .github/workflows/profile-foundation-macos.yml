@@ -1,0 +1,36 @@
+name: Profile switch foundation on macOS
+on:
+  push:
+    branches: [codex/live-profile-switch-wip]
+    paths:
+      - 'mobile/patches/ios.patch'
+      - 'mobile/tests/*Preferences*'
+      - 'mobile/tests/*DataController*'
+      - 'mobile/tests/check-ios-foundation-macos.sh'
+      - '.github/workflows/profile-foundation-macos.yml'
+permissions:
+  contents: read
+jobs:
+  foundation:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Fetch and patch the pinned sources
+        run: |
+          core="$RUNNER_TEMP/brave"
+          git clone --depth 1 --filter=blob:none --no-checkout --branch v1.103.44 \
+            https://github.com/brave/brave-core.git "$core"
+          git -C "$core" sparse-checkout set --no-cone \
+            /ios/brave-ios/Sources/Data/models/DataController.swift \
+            /ios/brave-ios/Sources/Data/models/InMemoryDataController.swift \
+            /ios/brave-ios/Sources/Preferences/Preferences.swift
+          git -C "$core" checkout --quiet HEAD
+          git -C "$core" apply \
+            --include=ios/brave-ios/Sources/Data/models/DataController.swift \
+            --include=ios/brave-ios/Sources/Preferences/Preferences.swift \
+            "$GITHUB_WORKSPACE/mobile/patches/ios.patch"
+      - name: Exercise profile data and preferences
+        run: bash mobile/tests/check-ios-foundation-macos.sh "$RUNNER_TEMP/brave"

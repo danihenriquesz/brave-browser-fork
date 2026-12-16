@@ -18,7 +18,7 @@ struct ProfilePreferencesTests {
     let work = try profiles.add("Work")
     let key = "profile-test-" + UUID().uuidString
 
-    Preferences.activateProfile(personal)
+    try Preferences.activateProfile(personal)
     let theme = Preferences.Option<String>(key: key, default: "default")
     let optional = Preferences.Option<String?>(key: key + "-optional", default: nil)
     let mode = Preferences.Option<ProfileMode>(key: key + "-mode", default: .normal)
@@ -30,7 +30,7 @@ struct ProfilePreferencesTests {
     mode.value = .compact
     lock.value = true
 
-    Preferences.activateProfile(work)
+    try Preferences.activateProfile(work)
     precondition(theme.value == "default")
     precondition(optional.value == nil)
     precondition(mode.value == .normal)
@@ -39,13 +39,13 @@ struct ProfilePreferencesTests {
 
     theme.value = "work"
     optional.value = "work value"
-    Preferences.activateProfile(personal)
+    try Preferences.activateProfile(personal)
     precondition(theme.value == "personal")
     precondition(optional.value == "personal value")
     precondition(mode.value == .compact)
     precondition(lock.value)
 
-    Preferences.activateProfile(work)
+    try Preferences.activateProfile(work)
     precondition(theme.value == "work")
     precondition(optional.value == "work value")
     print("Profile preferences remain separate after switching")

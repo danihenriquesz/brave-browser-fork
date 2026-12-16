@@ -38,4 +38,18 @@ final class ProfileDataIsolationTests: XCTestCase {
     releaseFirstOperation.signal()
     wait(for: [queuedOperationRan], timeout: 5)
   }
+
+  @MainActor
+  func testFlushWaitsForPreviouslyQueuedWork() async {
+    let original = DataController.shared
+    let controller = InMemoryDataController()
+    defer { DataController.shared = original }
+    DataController.shared = controller
+    let workCompleted = expectation(description: "queued work completed")
+    DataController.perform(save: false) { _ in
+      workCompleted.fulfill()
+    }
+    await controller.flushPendingWrites()
+    await fulfillment(of: [workCompleted], timeout: 0)
+  }
 }

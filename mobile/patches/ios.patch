@@ -490,7 +490,7 @@ index e92fe984..d31a4aa5 100644
    /// Stores the users wallet password in the keychain so that they may unlock using biometrics/passcode
    func storePasswordInKeychain(_ password: String) -> OSStatus {
 diff --git a/ios/brave-ios/Sources/Data/models/DataController.swift b/ios/brave-ios/Sources/Data/models/DataController.swift
-index db9acee8..d5ca524a 100644
+index db9acee8..20c5b7a6 100644
 --- a/ios/brave-ios/Sources/Data/models/DataController.swift
 +++ b/ios/brave-ios/Sources/Data/models/DataController.swift
 @@ -20,7 +20,8 @@ public enum WriteContext {
@@ -518,7 +518,21 @@ index db9acee8..d5ca524a 100644
    /// Initialization logic will run only once, then do nothing on subsequent calls to this method.
    public func initializeOnce() {
      if initializationCompleted { return }
-@@ -86,7 +95,7 @@ public class DataController {
+@@ -60,6 +69,13 @@ public class DataController {
+     initializationCompleted = true
+   }
+ 
++  /// Waits for queued work after callers have stopped submitting new writes.
++  public func flushPendingWrites() async {
++    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
++      operationQueue.addBarrierBlock { continuation.resume() }
++    }
++  }
++
+   // MARK: - Public interface
+ 
+   public static var shared: DataController = DataController()
+@@ -86,7 +102,7 @@ public class DataController {
        fatalError()
      }
  
@@ -527,7 +541,7 @@ index db9acee8..d5ca524a 100644
    }
  
    // MARK: - Data framework interface
-@@ -109,14 +118,12 @@ public class DataController {
+@@ -109,14 +125,12 @@ public class DataController {
        task(existingContext)
      case .new(let inMemory):
        // Though keeping same queue does not make a difference but kept them diff for independent processing.
@@ -546,7 +560,7 @@ index db9acee8..d5ca524a 100644
          // performAndWait doesn't block main thread because it fires on OperationQueue`s background thread.
          backgroundContext.performAndWait {
            task(backgroundContext)
-@@ -188,8 +195,8 @@ public class DataController {
+@@ -188,8 +202,8 @@ public class DataController {
      container.viewContext.automaticallyMergesChangesFromParent = true
    }
  
@@ -557,7 +571,7 @@ index db9acee8..d5ca524a 100644
      // In theory, the merge policy should not matter
      // since all operations happen on a synchronized operation queue.
      // But in case of any bugs it's better to have one, so the app won't crash for users.
-@@ -197,9 +204,11 @@ public class DataController {
+@@ -197,9 +211,11 @@ public class DataController {
      return backgroundContext
    }
  
@@ -573,15 +587,17 @@ index db9acee8..d5ca524a 100644
    }
  }
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
-index 3a3f2623..3eaac78d 100644
+index 3a3f2623..7da77ddb 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift
 +++ b/ios/brave-ios/Sources/Preferences/Preferences.swift
-@@ -12,8 +12,62 @@ import os.log
+@@ -12,8 +12,78 @@ import os.log
  /// Properties in this object should be of the the type `Option` with the object which is being
  /// stored to automatically interact with `UserDefaults`
  public class Preferences {
 -  /// The default `UserDefaults` that all `Option`s will use unless specified
 -  public static let defaultContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
++  public enum ProfileBindingError: Error { case suiteUnavailable }
++
 +  /// The original app group holds install-wide settings, including the browser lock.
 +  public static let applicationContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
 +
@@ -600,7 +616,7 @@ index 3a3f2623..3eaac78d 100644
 +    return profileContainer
 +  }
 +
-+  fileprivate static func registerProfileBinding(_ binding: @escaping (UserDefaults) -> Bool) {
++  fileprivate static func registerProfileBinding(_ binding: @escaping (UserDefaults) -> Bool) -> UUID {
 +    let id = UUID()
 +    profileLock.lock()
 +    profileBindings[id] = binding
@@ -615,18 +631,32 @@ index 3a3f2623..3eaac78d 100644
 +      profileLock.lock()
 +      let current = profileGeneration == generation
 +      profileLock.unlock()
-+      if current { return }
++      if current { return id }
 +    }
 +    profileLock.lock()
 +    profileBindings.removeValue(forKey: id)
 +    profileLock.unlock()
++    return id
++  }
++
++  fileprivate static func unregisterProfileBinding(_ id: UUID) {
++    profileLock.lock()
++    defer { profileLock.unlock() }
++    profileBindings.removeValue(forKey: id)
 +  }
 +
 +  /// Rebinds profile-scoped options after the old profile has been suspended.
-+  public static func activateProfile(_ profile: MobileProfile) {
++  public static func activateProfile(_ profile: MobileProfile) throws {
 +    precondition(Thread.isMainThread)
-+    let container = profile.defaultsSuite.flatMap { UserDefaults(suiteName: $0) }
-+      ?? applicationContainer
++    let container: UserDefaults
++    if let suite = profile.defaultsSuite {
++      guard let defaults = UserDefaults(suiteName: suite) else {
++        throw ProfileBindingError.suiteUnavailable
++      }
++      container = defaults
++    } else {
++      container = applicationContainer
++    }
 +    profileLock.lock()
 +    profileContainer = container
 +    profileGeneration += 1
@@ -641,7 +671,7 @@ index 3a3f2623..3eaac78d 100644
  }
  
  /// Defines an object which may watch a set of `Preference.Option`s
-@@ -33,15 +87,18 @@ extension Preferences {
+@@ -33,15 +103,19 @@ extension Preferences {
      /// The list of observers for this option
      private let observers = WeakList<PreferencesObserver>()
      /// The UserDefaults container that you wish to save to
@@ -649,6 +679,7 @@ index 3a3f2623..3eaac78d 100644
 +    public private(set) var container: UserDefaults
 +    private let readPreferenceValue: (UserDefaults, String) -> ValueType
 +    private var isRebinding = false
++    private var profileBindingID: UUID?
      /// The current value of this preference
      ///
      /// Upon setting this value, UserDefaults will be updated and any observers will be called
@@ -664,7 +695,7 @@ index 3a3f2623..3eaac78d 100644
  
          if value != oldValue {
            let key = self.key
-@@ -70,14 +127,27 @@ extension Preferences {
+@@ -70,14 +144,33 @@ extension Preferences {
        key: String,
        initialValue: ValueType,
        defaultValue: ValueType,
@@ -681,7 +712,7 @@ index 3a3f2623..3eaac78d 100644
 +      self.readPreferenceValue = readPreferenceValue
        self.writePreferenceValue = writePreferenceValue
 +      if isProfileScoped {
-+        Preferences.registerProfileBinding { [weak self] container in
++        profileBindingID = Preferences.registerProfileBinding { [weak self] container in
 +          guard let self else { return false }
 +          self.container = container
 +          self.isRebinding = true
@@ -690,10 +721,16 @@ index 3a3f2623..3eaac78d 100644
 +          return true
 +        }
 +      }
++    }
++
++    deinit {
++      if let profileBindingID {
++        Preferences.unregisterProfileBinding(profileBindingID)
++      }
      }
    }
  }
-@@ -87,14 +157,19 @@ extension Preferences.Option {
+@@ -87,14 +180,19 @@ extension Preferences.Option {
    private convenience init(
      key: String,
      defaultValue: ValueType,
@@ -717,7 +754,7 @@ index 3a3f2623..3eaac78d 100644
        writePreferenceValue: { $0.set($2, forKey: $1) }
      )
    }
-@@ -102,7 +177,7 @@ extension Preferences.Option {
+@@ -102,7 +200,7 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -726,7 +763,7 @@ index 3a3f2623..3eaac78d 100644
    ) where ValueType: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -110,7 +185,7 @@ extension Preferences.Option {
+@@ -110,7 +208,7 @@ extension Preferences.Option {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -735,7 +772,7 @@ index 3a3f2623..3eaac78d 100644
    ) where V: UserDefaultsEncodable, ValueType == [V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -118,7 +193,7 @@ extension Preferences.Option {
+@@ -118,7 +216,7 @@ extension Preferences.Option {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -744,7 +781,7 @@ index 3a3f2623..3eaac78d 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -129,14 +204,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -129,14 +227,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    private convenience init<V>(
      key: String,
      defaultValue: ValueType,
@@ -768,7 +805,7 @@ index 3a3f2623..3eaac78d 100644
        writePreferenceValue: { container, key, value in
          if let value = value {
            container.set(value, forKey: key)
-@@ -150,7 +230,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -150,7 +253,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -777,7 +814,7 @@ index 3a3f2623..3eaac78d 100644
    ) where ValueType == V?, V: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -158,7 +238,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -158,7 +261,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -786,7 +823,7 @@ index 3a3f2623..3eaac78d 100644
    ) where V: UserDefaultsEncodable, ValueType == [V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -166,7 +246,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -166,7 +269,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -795,7 +832,7 @@ index 3a3f2623..3eaac78d 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -177,9 +257,10 @@ extension Preferences.Option {
+@@ -177,9 +280,10 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -808,7 +845,7 @@ index 3a3f2623..3eaac78d 100644
        if let rawValue = (container.value(forKey: key) as? ValueType.RawValue) {
          if let value = ValueType(rawValue: rawValue) {
            return value
-@@ -190,12 +271,14 @@ extension Preferences.Option {
+@@ -190,12 +294,14 @@ extension Preferences.Option {
          }
        }
        return `default`
@@ -826,7 +863,7 @@ index 3a3f2623..3eaac78d 100644
        writePreferenceValue: { $0.setValue($2.rawValue, forKey: $1) }
      )
    }
-@@ -205,19 +288,22 @@ extension Preferences.Option {
+@@ -205,19 +311,22 @@ extension Preferences.Option {
    public convenience init<R>(
      key: String,
      default: ValueType,
