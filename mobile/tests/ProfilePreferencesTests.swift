@@ -10,6 +10,12 @@ enum ProfileMode: String {
   case compact
 }
 
+private final class BindingObserver: NSObject, PreferencesObserver {
+  let onChange: () -> Void
+  init(onChange: @escaping () -> Void) { self.onChange = onChange }
+  func preferencesDidChange(for key: String) { onChange() }
+}
+
 @main
 struct ProfilePreferencesTests {
   static func main() throws {
@@ -30,7 +36,30 @@ struct ProfilePreferencesTests {
     mode.value = .compact
     lock.value = true
 
+    var checkedReentry = false
+    let observer = BindingObserver {
+      let current = Preferences.defaultContainer
+      precondition(theme.container === current)
+      precondition(optional.container === current)
+      precondition(mode.container === current)
+      if !checkedReentry {
+        checkedReentry = true
+        do {
+          try Preferences.activateProfile(work)
+          preconditionFailure("A nested activation was accepted")
+        } catch Preferences.ProfileBindingError.activationInProgress {
+          // A second transition must wait until the first one finishes.
+        } catch {
+          preconditionFailure("Unexpected activation error")
+        }
+      }
+    }
+    theme.observe(from: observer)
+    optional.observe(from: observer)
+    mode.observe(from: observer)
+
     try Preferences.activateProfile(work)
+    precondition(checkedReentry)
     precondition(theme.value == "default")
     precondition(optional.value == nil)
     precondition(mode.value == .normal)

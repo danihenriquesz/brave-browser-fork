@@ -178,18 +178,27 @@ index 71b2f62d..f0a08623 100644
        Logger.module.error("Failed to load wallet. One or more services were unavailable")
        return nil
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-index 6f2db76d..929bc8db 100644
+index 6f2db76d..44c4b4ba 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-@@ -348,6 +348,7 @@ public class BrowserViewController: UIViewController {
+@@ -307,6 +307,7 @@ public class BrowserViewController: UIViewController {
+   public init(
+     windowId: UUID,
+     profile: LegacyBrowserProfile,
++    sessionDataController: DataController = .shared,
+     attributionManager: AttributionManager,
+     braveCore: BraveCoreMain,
+     profileController: BraveProfileController,
+@@ -348,6 +349,8 @@ public class BrowserViewController: UIViewController {
        rewards: rewards,
        braveCore: profileController,
        profile: profileController.profile,
 +      mobileProfile: profile.mobileProfile,
++      sessionDataController: sessionDataController,
        privateBrowsingManager: privateBrowsingManager,
        tabCreationFactory: TabStateFactory.create
      )
-@@ -1558,7 +1559,8 @@ public class BrowserViewController: UIViewController {
+@@ -1558,7 +1561,8 @@ public class BrowserViewController: UIViewController {
    private func checkCrashRestorationOrSetupTabs() {
      if crashedLastSession {
        // Make sure there's at least one real tab open
@@ -199,7 +208,7 @@ index 6f2db76d..929bc8db 100644
        if !canRestoreTabs {
          tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          presentCrashReporterCalloutIfNeeded()
-@@ -1606,7 +1608,7 @@ public class BrowserViewController: UIViewController {
+@@ -1606,7 +1610,7 @@ public class BrowserViewController: UIViewController {
          self.presentCrashReporterCalloutIfNeeded()
        },
        noCallback: { _ in
@@ -208,7 +217,7 @@ index 6f2db76d..929bc8db 100644
          self.tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          self.presentCrashReporterCalloutIfNeeded()
        }
-@@ -2695,7 +2697,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2695,7 +2699,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
        profile = profile.offTheRecordProfile
      }
      if let cryptoStore = self.walletStore?.cryptoStore
@@ -217,7 +226,7 @@ index 6f2db76d..929bc8db 100644
      {
        cryptoStore.rejectAllPendingWebpageRequests()
      }
-@@ -2741,7 +2743,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2741,7 +2745,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
      }
      guard
        let cryptoStore = self.walletStore?.cryptoStore
@@ -263,7 +272,7 @@ index 1d6284a1..bce6b763 100644
        let profilePath = FileManager.default.containerURL(
          forSecurityApplicationGroupIdentifier: AppInfo.sharedContainerIdentifier
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-index 74619850..f9450ebb 100644
+index 74619850..2e53781c 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 @@ -98,6 +98,8 @@ class TabManager: NSObject {
@@ -275,24 +284,25 @@ index 74619850..f9450ebb 100644
    private weak var tabGeneratorAPI: BraveTabGeneratorAPI?
    private var domainFrc = Domain.frc()
    private let syncedTabsQueue = DispatchQueue(label: "synced-tabs-queue")
-@@ -127,6 +129,7 @@ class TabManager: NSObject {
+@@ -127,6 +129,8 @@ class TabManager: NSObject {
      rewards: BraveRewards?,
      braveCore: BraveProfileController?,
      profile: any Profile,
 +    mobileProfile: MobileProfile = BrowserProfileSession.current,
++    sessionDataController: DataController = .shared,
      privateBrowsingManager: PrivateBrowsingManager,
      tabCreationFactory: @escaping (TabStateFactory.CreateTabParams) -> any TabState
    ) {
-@@ -135,6 +138,8 @@ class TabManager: NSObject {
+@@ -135,6 +139,8 @@ class TabManager: NSObject {
      self.windowId = windowId
      self.rewards = rewards
      self.profile = profile
-+    self.sessionDataController = DataController.shared
++    self.sessionDataController = sessionDataController
 +    self.profileWebsiteDataStore = .mobileProfileStore(mobileProfile)
      self.tabGeneratorAPI = braveCore?.tabGeneratorAPI
      self.historyAPI = braveCore?.historyAPI
      self.privateBrowsingManager = privateBrowsingManager
-@@ -273,17 +278,21 @@ class TabManager: NSObject {
+@@ -273,17 +279,21 @@ class TabManager: NSObject {
    @MainActor private static func openBaseDomainsInAllWindows(
      isPrivate: Bool,
      excluding excludedTab: (any TabState)? = nil,
@@ -316,7 +326,7 @@ index 74619850..f9450ebb 100644
      return Set((openURLs + dormantURLs).compactMap { $0.urlToShred?.baseDomain })
    }
  
-@@ -322,7 +331,7 @@ class TabManager: NSObject {
+@@ -322,7 +332,7 @@ class TabManager: NSObject {
        "Creating a web view configuration with this flag enabled is not valid"
      )
      let configuration: WKWebViewConfiguration = .init()
@@ -325,7 +335,7 @@ index 74619850..f9450ebb 100644
      configuration.userContentController = WKUserContentController()
      configuration.prepareBraveConfiguration()
      return configuration
-@@ -347,7 +356,8 @@ class TabManager: NSObject {
+@@ -347,7 +357,8 @@ class TabManager: NSObject {
          tabId: $0.id,
          interactionState: $0.sessionData ?? Data(),
          title: $0.title ?? "",
@@ -335,7 +345,7 @@ index 74619850..f9450ebb 100644
        )
      })
  
-@@ -403,7 +413,7 @@ class TabManager: NSObject {
+@@ -403,7 +414,7 @@ class TabManager: NSObject {
      }
  
      if let tabId = tab?.id {
@@ -344,7 +354,7 @@ index 74619850..f9450ebb 100644
      }
  
      UIImpactFeedbackGenerator(style: .light).vibrate()
-@@ -427,7 +437,7 @@ class TabManager: NSObject {
+@@ -427,7 +438,7 @@ class TabManager: NSObject {
      }
  
      if let tabID = tab?.id {
@@ -353,7 +363,7 @@ index 74619850..f9450ebb 100644
      }
  
      guard let newSelectedTab = tab, let previousTab = previous,
-@@ -661,7 +671,7 @@ class TabManager: NSObject {
+@@ -661,7 +672,7 @@ class TabManager: NSObject {
        return
      }
      let allTabIds = allTabs.compactMap { $0.id }
@@ -362,7 +372,7 @@ index 74619850..f9450ebb 100644
    }
  
    @MainActor func configureTab(
-@@ -694,7 +704,8 @@ class TabManager: NSObject {
+@@ -694,7 +705,8 @@ class TabManager: NSObject {
          tabId: tab.id,
          title: Strings.newTab,
          tabURL: request?.url ?? TabManager.ntpInteralURL,
@@ -372,7 +382,7 @@ index 74619850..f9450ebb 100644
        )
      }
  
-@@ -762,7 +773,8 @@ class TabManager: NSObject {
+@@ -762,7 +774,8 @@ class TabManager: NSObject {
            return ($0.id, sessionData, $0.title ?? "", $0.visibleURL ?? TabManager.ntpInteralURL)
          }
          return nil
@@ -382,7 +392,7 @@ index 74619850..f9450ebb 100644
      )
    }
  
-@@ -776,7 +788,8 @@ class TabManager: NSObject {
+@@ -776,7 +789,8 @@ class TabManager: NSObject {
        tabId: tab.id,
        interactionState: tab.sessionData ?? Data(),
        title: tab.title ?? "",
@@ -392,7 +402,7 @@ index 74619850..f9450ebb 100644
      )
      if saveOrder {
        saveTabOrder()
-@@ -796,7 +809,9 @@ class TabManager: NSObject {
+@@ -796,7 +810,9 @@ class TabManager: NSObject {
      Task { @MainActor in
        // Private tabs use a non-persistent data store, so only regular tabs can keep a website's
        // persistent data alive across launches.
@@ -403,7 +413,7 @@ index 74619850..f9450ebb 100644
        let isSiteClosed: (URL) -> Bool = { url in
          guard let baseDomain = url.urlToShred?.baseDomain else { return false }
          return !openBaseDomains.contains(baseDomain)
-@@ -832,7 +847,7 @@ class TabManager: NSObject {
+@@ -832,7 +848,7 @@ class TabManager: NSObject {
        }
  
        // iterate over WKWebsiteDataStore data records
@@ -412,7 +422,7 @@ index 74619850..f9450ebb 100644
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypesIncludingPrivate()
        )
        for record in dataRecords {
-@@ -906,7 +921,8 @@ class TabManager: NSObject {
+@@ -906,7 +922,8 @@ class TabManager: NSObject {
        // Ensure that no other tabs are open for this domain
        let openBaseDomains = Self.openBaseDomainsInAllWindows(
          isPrivate: tab.isPrivate,
@@ -422,7 +432,7 @@ index 74619850..f9450ebb 100644
        )
        guard !openBaseDomains.contains(baseDomain) else { return }
        // If the app terminates before this delayed task runs, it is recovered on startup at the
-@@ -927,7 +943,9 @@ class TabManager: NSObject {
+@@ -927,7 +944,9 @@ class TabManager: NSObject {
        let tabManager = tabManagersInConnectedWindows.first
      else { return }
      for isPrivate in [false, true] {
@@ -433,7 +443,7 @@ index 74619850..f9450ebb 100644
        guard !urls.isEmpty else { continue }
        tabManager.forgetDataForClosedTabs(
          urls: urls,
-@@ -944,7 +962,8 @@ class TabManager: NSObject {
+@@ -944,7 +963,8 @@ class TabManager: NSObject {
    ) {
      let openBaseDomains = Self.openBaseDomainsInAllWindows(
        isPrivate: isPrivate,
@@ -443,7 +453,7 @@ index 74619850..f9450ebb 100644
      )
      var checkedBaseDomains: Set<String> = []
      let urlsToShred = urls.compactMap(\.urlToShred).filter { url in
-@@ -987,7 +1006,9 @@ class TabManager: NSObject {
+@@ -987,7 +1007,9 @@ class TabManager: NSObject {
    }
  
    @MainActor private var tabManagersInOtherWindows: [TabManager] {
@@ -454,7 +464,7 @@ index 74619850..f9450ebb 100644
    }
  
    /// Closes the tabs whose URL matches `shouldClose` in this window.
-@@ -1038,7 +1059,10 @@ class TabManager: NSObject {
+@@ -1038,7 +1060,10 @@ class TabManager: NSObject {
      }
      let dormantWindowIds = Self.dormantWindowIds
      if !dormantWindowIds.isEmpty {
@@ -466,7 +476,7 @@ index 74619850..f9450ebb 100644
      }
    }
  
-@@ -1141,7 +1165,7 @@ class TabManager: NSObject {
+@@ -1141,7 +1166,7 @@ class TabManager: NSObject {
      let baseDomains = Set(urls.compactMap { $0.baseDomain })
      guard !baseDomains.isEmpty else { return }
  
@@ -475,7 +485,7 @@ index 74619850..f9450ebb 100644
      // Delete 1P data records
      await dataStore.deleteDataRecords(
        forDomains: baseDomains
-@@ -1240,10 +1264,10 @@ class TabManager: NSObject {
+@@ -1240,10 +1265,10 @@ class TabManager: NSObject {
      let wasInTabGroup = groupIDsByTabID[tab.id] != nil
      removeFromTabGroup(tab)
  
@@ -488,7 +498,7 @@ index 74619850..f9450ebb 100644
      }
  
      currentTabs = tabs(isPrivate: tab.isPrivate)
-@@ -1498,7 +1522,9 @@ class TabManager: NSObject {
+@@ -1498,7 +1523,9 @@ class TabManager: NSObject {
      if isRestoring { return }
  
      guard let screenshot = tab.screenshot else { return }
@@ -499,7 +509,7 @@ index 74619850..f9450ebb 100644
    }
  
    @MainActor fileprivate var restoreTabsInternal: (any TabState)? {
-@@ -1511,13 +1537,13 @@ class TabManager: NSObject {
+@@ -1511,13 +1538,13 @@ class TabManager: NSObject {
      {
        // To avoid db problems, we first retrieve fresh tabs(on main thread context)
        // then delete old tabs(background thread context)
@@ -516,7 +526,7 @@ index 74619850..f9450ebb 100644
      }
  
      savedTabs = savedTabs.filter({ $0.sessionWindow?.windowId == windowId })
-@@ -1556,7 +1582,7 @@ class TabManager: NSObject {
+@@ -1556,7 +1583,7 @@ class TabManager: NSObject {
            shouldShredDomain(tabURL, savedTab.isPrivate)
          {
            // Delete SessionTab to prevent restore next launch
@@ -525,7 +535,7 @@ index 74619850..f9450ebb 100644
            // Don't restore this tab, it will be Shred after setup
            continue
          }
-@@ -1616,7 +1642,7 @@ class TabManager: NSObject {
+@@ -1616,7 +1643,7 @@ class TabManager: NSObject {
    }
  
    func restoreTab(_ tab: some TabState) {
@@ -534,7 +544,7 @@ index 74619850..f9450ebb 100644
        if let tabURL = tab.visibleURL {
          let request =
            InternalURL.isValid(url: tabURL)
-@@ -1774,7 +1800,8 @@ class TabManager: NSObject {
+@@ -1774,7 +1801,8 @@ class TabManager: NSObject {
        return nil
      }
  
@@ -544,7 +554,7 @@ index 74619850..f9450ebb 100644
        !recentlyClosedURL.isNewTabURL
      else {
        return nil
-@@ -1840,7 +1867,8 @@ extension TabManager {
+@@ -1840,7 +1868,8 @@ extension TabManager {
        groupId: group.id,
        windowId: windowId,
        title: title,
@@ -554,7 +564,7 @@ index 74619850..f9450ebb 100644
      )
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
      return group
-@@ -1852,7 +1880,7 @@ extension TabManager {
+@@ -1852,7 +1881,7 @@ extension TabManager {
      guard !tabs.isEmpty, tabGroups.contains(group) else { return }
  
      assign(tabs, to: group)
@@ -563,7 +573,7 @@ index 74619850..f9450ebb 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1864,7 +1892,7 @@ extension TabManager {
+@@ -1864,7 +1893,7 @@ extension TabManager {
      else { return }
  
      tabGroups[index].title = title
@@ -572,7 +582,7 @@ index 74619850..f9450ebb 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1877,7 +1905,7 @@ extension TabManager {
+@@ -1877,7 +1906,7 @@ extension TabManager {
      let tabID = UUID()
      groupIDsByTabID[tabID] = group.id
      let tab = addTab(afterTab: tabs(in: group).last, id: tabID, isPrivate: false)
@@ -581,7 +591,7 @@ index 74619850..f9450ebb 100644
      selectTab(tab)
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
      return tab
-@@ -1889,7 +1917,7 @@ extension TabManager {
+@@ -1889,7 +1918,7 @@ extension TabManager {
  
      groupIDsByTabID = groupIDsByTabID.filter { $0.value != group.id }
      tabGroups.removeAll(where: { $0.id == group.id })
@@ -590,7 +600,7 @@ index 74619850..f9450ebb 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1922,7 +1950,7 @@ extension TabManager {
+@@ -1922,7 +1951,7 @@ extension TabManager {
      }
      tabGroups = restoredGroups.sorted(by: { $0.index < $1.index }).map(\.group)
      // Groups whose tabs were all discarded (e.g. by auto close) shouldn't linger, in any window
@@ -599,7 +609,7 @@ index 74619850..f9450ebb 100644
    }
  
    private func groupableTabs(from tabs: [any TabState]) -> [any TabState] {
-@@ -2024,6 +2052,14 @@ extension WKWebViewConfiguration {
+@@ -2024,6 +2053,14 @@ extension WKWebViewConfiguration {
  }
  
  extension WKWebsiteDataStore {
@@ -1678,16 +1688,16 @@ index 3c505ec6..ac19bd74 100644
        all(where: predicate, context: context)?.forEach {
          context.delete($0)
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
-index 3a3f2623..7da77ddb 100644
+index 3a3f2623..29ee1a72 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift
 +++ b/ios/brave-ios/Sources/Preferences/Preferences.swift
-@@ -12,8 +12,78 @@ import os.log
+@@ -12,8 +12,93 @@ import os.log
  /// Properties in this object should be of the the type `Option` with the object which is being
  /// stored to automatically interact with `UserDefaults`
  public class Preferences {
 -  /// The default `UserDefaults` that all `Option`s will use unless specified
 -  public static let defaultContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
-+  public enum ProfileBindingError: Error { case suiteUnavailable }
++  public enum ProfileBindingError: Error { case suiteUnavailable, activationInProgress }
 +
 +  /// The original app group holds install-wide settings, including the browser lock.
 +  public static let applicationContainer = UserDefaults(suiteName: AppInfo.sharedContainerIdentifier)!
@@ -1698,35 +1708,38 @@ index 3a3f2623..7da77ddb 100644
 +  }()
 +
 +  private static let profileLock = NSLock()
-+  private static var profileGeneration = 0
-+  private static var profileBindings: [UUID: (UserDefaults) -> Bool] = [:]
++  private static let profileTransitionLock = NSRecursiveLock()
++  private static var isActivating = false
++  private struct ProfileBinding {
++    let bind: (UserDefaults) -> Bool
++    let reload: () -> Bool
++  }
++  private static var profileBindings: [UUID: ProfileBinding] = [:]
 +
 +  public static var defaultContainer: UserDefaults {
++    profileTransitionLock.lock()
++    defer { profileTransitionLock.unlock() }
 +    profileLock.lock()
 +    defer { profileLock.unlock() }
 +    return profileContainer
 +  }
 +
-+  fileprivate static func registerProfileBinding(_ binding: @escaping (UserDefaults) -> Bool) -> UUID {
++  fileprivate static func registerProfileBinding(
++    bind: @escaping (UserDefaults) -> Bool,
++    reload: @escaping () -> Bool
++  ) -> UUID {
++    profileTransitionLock.lock()
++    defer { profileTransitionLock.unlock() }
 +    let id = UUID()
 +    profileLock.lock()
-+    profileBindings[id] = binding
++    profileBindings[id] = ProfileBinding(bind: bind, reload: reload)
++    let container = profileContainer
 +    profileLock.unlock()
-+    // An option may have been created while the active profile was changing.
-+    while true {
++    if !bind(container) || !reload() {
 +      profileLock.lock()
-+      let generation = profileGeneration
-+      let container = profileContainer
++      profileBindings.removeValue(forKey: id)
 +      profileLock.unlock()
-+      guard binding(container) else { break }
-+      profileLock.lock()
-+      let current = profileGeneration == generation
-+      profileLock.unlock()
-+      if current { return id }
 +    }
-+    profileLock.lock()
-+    profileBindings.removeValue(forKey: id)
-+    profileLock.unlock()
 +    return id
 +  }
 +
@@ -1739,6 +1752,11 @@ index 3a3f2623..7da77ddb 100644
 +  /// Rebinds profile-scoped options after the old profile has been suspended.
 +  public static func activateProfile(_ profile: MobileProfile) throws {
 +    precondition(Thread.isMainThread)
++    profileTransitionLock.lock()
++    defer { profileTransitionLock.unlock() }
++    guard !isActivating else { throw ProfileBindingError.activationInProgress }
++    isActivating = true
++    defer { isActivating = false }
 +    let container: UserDefaults
 +    if let suite = profile.defaultsSuite {
 +      guard let defaults = UserDefaults(suiteName: suite) else {
@@ -1750,19 +1768,26 @@ index 3a3f2623..7da77ddb 100644
 +    }
 +    profileLock.lock()
 +    profileContainer = container
-+    profileGeneration += 1
 +    let bindings = profileBindings
 +    profileLock.unlock()
-+    for (id, binding) in bindings where !binding(container) {
++
++    var staleBindings = Set<UUID>()
++    for (id, binding) in bindings where !binding.bind(container) {
++      staleBindings.insert(id)
++    }
++    for (id, binding) in bindings where !staleBindings.contains(id) && !binding.reload() {
++      staleBindings.insert(id)
++    }
++    if !staleBindings.isEmpty {
 +      profileLock.lock()
-+      profileBindings.removeValue(forKey: id)
++      for id in staleBindings { profileBindings.removeValue(forKey: id) }
 +      profileLock.unlock()
 +    }
 +  }
  }
  
  /// Defines an object which may watch a set of `Preference.Option`s
-@@ -33,15 +103,19 @@ extension Preferences {
+@@ -33,15 +118,19 @@ extension Preferences {
      /// The list of observers for this option
      private let observers = WeakList<PreferencesObserver>()
      /// The UserDefaults container that you wish to save to
@@ -1786,7 +1811,7 @@ index 3a3f2623..7da77ddb 100644
  
          if value != oldValue {
            let key = self.key
-@@ -70,14 +144,33 @@ extension Preferences {
+@@ -70,14 +159,39 @@ extension Preferences {
        key: String,
        initialValue: ValueType,
        defaultValue: ValueType,
@@ -1803,14 +1828,20 @@ index 3a3f2623..7da77ddb 100644
 +      self.readPreferenceValue = readPreferenceValue
        self.writePreferenceValue = writePreferenceValue
 +      if isProfileScoped {
-+        profileBindingID = Preferences.registerProfileBinding { [weak self] container in
-+          guard let self else { return false }
-+          self.container = container
-+          self.isRebinding = true
-+          self.value = self.readPreferenceValue(container, self.key)
-+          self.isRebinding = false
-+          return true
-+        }
++        profileBindingID = Preferences.registerProfileBinding(
++          bind: { [weak self] container in
++            guard let self else { return false }
++            self.container = container
++            return true
++          },
++          reload: { [weak self] in
++            guard let self else { return false }
++            self.isRebinding = true
++            self.value = self.readPreferenceValue(self.container, self.key)
++            self.isRebinding = false
++            return true
++          }
++        )
 +      }
 +    }
 +
@@ -1821,7 +1852,7 @@ index 3a3f2623..7da77ddb 100644
      }
    }
  }
-@@ -87,14 +180,19 @@ extension Preferences.Option {
+@@ -87,14 +201,19 @@ extension Preferences.Option {
    private convenience init(
      key: String,
      defaultValue: ValueType,
@@ -1845,7 +1876,7 @@ index 3a3f2623..7da77ddb 100644
        writePreferenceValue: { $0.set($2, forKey: $1) }
      )
    }
-@@ -102,7 +200,7 @@ extension Preferences.Option {
+@@ -102,7 +221,7 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -1854,7 +1885,7 @@ index 3a3f2623..7da77ddb 100644
    ) where ValueType: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -110,7 +208,7 @@ extension Preferences.Option {
+@@ -110,7 +229,7 @@ extension Preferences.Option {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -1863,7 +1894,7 @@ index 3a3f2623..7da77ddb 100644
    ) where V: UserDefaultsEncodable, ValueType == [V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -118,7 +216,7 @@ extension Preferences.Option {
+@@ -118,7 +237,7 @@ extension Preferences.Option {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -1872,7 +1903,7 @@ index 3a3f2623..7da77ddb 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V] {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -129,14 +227,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -129,14 +248,19 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    private convenience init<V>(
      key: String,
      defaultValue: ValueType,
@@ -1896,7 +1927,7 @@ index 3a3f2623..7da77ddb 100644
        writePreferenceValue: { container, key, value in
          if let value = value {
            container.set(value, forKey: key)
-@@ -150,7 +253,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -150,7 +274,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -1905,7 +1936,7 @@ index 3a3f2623..7da77ddb 100644
    ) where ValueType == V?, V: UserDefaultsEncodable {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -158,7 +261,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -158,7 +282,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<V>(
      key: String,
      default: ValueType,
@@ -1914,7 +1945,7 @@ index 3a3f2623..7da77ddb 100644
    ) where V: UserDefaultsEncodable, ValueType == [V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -166,7 +269,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
+@@ -166,7 +290,7 @@ extension Preferences.Option where ValueType: ExpressibleByNilLiteral {
    public convenience init<K, V>(
      key: String,
      default: ValueType,
@@ -1923,7 +1954,7 @@ index 3a3f2623..7da77ddb 100644
    ) where K: StringProtocol, V: UserDefaultsEncodable, ValueType == [K: V]? {
      self.init(key: key, defaultValue: `default`, container: container)
    }
-@@ -177,9 +280,10 @@ extension Preferences.Option {
+@@ -177,9 +301,10 @@ extension Preferences.Option {
    public convenience init(
      key: String,
      default: ValueType,
@@ -1936,7 +1967,7 @@ index 3a3f2623..7da77ddb 100644
        if let rawValue = (container.value(forKey: key) as? ValueType.RawValue) {
          if let value = ValueType(rawValue: rawValue) {
            return value
-@@ -190,12 +294,14 @@ extension Preferences.Option {
+@@ -190,12 +315,14 @@ extension Preferences.Option {
          }
        }
        return `default`
@@ -1954,7 +1985,7 @@ index 3a3f2623..7da77ddb 100644
        writePreferenceValue: { $0.setValue($2.rawValue, forKey: $1) }
      )
    }
-@@ -205,19 +311,22 @@ extension Preferences.Option {
+@@ -205,19 +332,22 @@ extension Preferences.Option {
    public convenience init<R>(
      key: String,
      default: ValueType,
