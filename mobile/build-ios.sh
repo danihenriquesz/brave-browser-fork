@@ -15,6 +15,20 @@ node --version
 pnpm --version
 df -h "$root"
 python3 "$mobile/prepare.py" ios "$root/src/brave"
+# Public builds do not have Brave's service credentials. Developers can supply
+# their own build configuration; the default placeholders leave services that
+# require authentication unavailable.
+if [[ -n "${BRAVE_IOS_BUILD_ENV_FILE:-}" ]]; then
+  cp "$BRAVE_IOS_BUILD_ENV_FILE" "$root/src/brave/.env"
+else
+  cat > "$root/src/brave/.env" <<'BRAVE_CONFIG'
+brave_services_key=dummy
+service_key_aichat=dummy
+service_key_search=dummy
+service_key_stt=dummy
+gn_args_brave_ios_developer_options_code=dummy
+BRAVE_CONFIG
+fi
 cd "$root/src/brave"
 export PATH="$PWD/vendor/depot_tools:$PATH"
 pnpm run init --target_os=ios --no-history
