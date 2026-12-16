@@ -1,0 +1,29 @@
+name: Mobile profile checks
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/mobile-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  profiles:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check iOS build environment
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          ls -d /Applications/Xcode*.app
+          df -h .
+      - name: Test profile data and persistence
+        run: |
+          swiftc mobile/overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift \
+            mobile/tests/ProfileTests.swift -o "$RUNNER_TEMP/profiles"
+          "$RUNNER_TEMP/profiles"
