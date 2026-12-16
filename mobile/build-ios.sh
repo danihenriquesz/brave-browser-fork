@@ -52,8 +52,27 @@ if source.count(before) != 1:
     raise SystemExit("Could not safely configure Node build memory")
 path.write_text(source.replace(before, after))
 PY
-# Run the official pre-action explicitly. Xcode can otherwise ignore a failed pre-action.
-python3 ios/brave-ios/scripts/scheme_preaction.py --platform_name iphoneos --configuration Release
+# Run the official pre-action explicitly and stream each Node subprocess so CI
+# shows build progress while preserving its failure status.
+python3 - ios/brave-ios/scripts/scheme_preaction.py --platform_name iphoneos --configuration Release <<'PY'
+import importlib.util
+import subprocess
+import sys
+
+script = sys.argv.pop(1)
+spec = importlib.util.spec_from_file_location("brave_scheme_preaction", script)
+if spec is None or spec.loader is None:
+    raise SystemExit("Could not load Brave's iOS build pre-action")
+preaction = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(preaction)
+
+def run_node_streaming(args, stdout=None):
+    subprocess.run([preaction.node.GetBinaryPath(), *args], stdout=stdout, check=True)
+    return ""
+
+preaction.node.RunNode = run_node_streaming
+sys.exit(preaction.main())
+PY
 test -d ../out/ios_current_link/BraveCore.xcframework
 test -f ../out/ios_current_link/args.xcconfig
 xcodebuild -project ios/brave-ios/App/Client.xcodeproj \
