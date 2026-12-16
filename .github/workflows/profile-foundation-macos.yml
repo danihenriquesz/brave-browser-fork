@@ -10,6 +10,8 @@ on:
       - 'mobile/tests/*ProfileLoader*'
       - 'mobile/tests/*ProfileWebKit*'
       - 'mobile/tests/*UserScriptProfile*'
+      - 'mobile/tests/*SwitchCoordinator*'
+      - 'mobile/overlay/ios/brave-ios/Sources/Shared/ProfileSwitchCoordinator.swift'
       - 'mobile/tests/check-ios-foundation-macos.sh'
       - '.github/workflows/profile-foundation-macos.yml'
 permissions:

@@ -23,6 +23,12 @@ jobs:
           "$RUNNER_TEMP/profiles"
       - name: Check selection and data across five process launches
         run: mobile/tests/check-sessions.sh
+      - name: Test profile switch failure and cancellation handling
+        run: |
+          swiftc mobile/overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift \
+            mobile/overlay/ios/brave-ios/Sources/Shared/ProfileSwitchCoordinator.swift \
+            mobile/tests/ProfileSwitchCoordinatorTests.swift -o "$RUNNER_TEMP/profile-switch"
+          "$RUNNER_TEMP/profile-switch"
       - name: Test Android profile storage and selection
         run: |
           javac -d "$RUNNER_TEMP/classes" \

@@ -38,6 +38,12 @@ swiftc -emit-module -emit-library -module-name Shared \
   "$scratch/SharedSupport.swift" -emit-module-path "$scratch/Shared.swiftmodule" \
   -o "$scratch/libShared.dylib"
 
+swiftc -parse-as-library \
+  "$here/../overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift" \
+  "$here/../overlay/ios/brave-ios/Sources/Shared/ProfileSwitchCoordinator.swift" \
+  "$here/ProfileSwitchCoordinatorTests.swift" -o "$scratch/profile-switch"
+"$scratch/profile-switch"
+
 swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   "$core/ios/brave-ios/Sources/Preferences/Preferences.swift" \
   "$scratch/LoggingSupport.swift" "$here/ProfilePreferencesTests.swift" \
