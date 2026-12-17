@@ -206,6 +206,7 @@ struct MacDataControllerTests {
       controller.perform { context in
         let item = RecentSearch(context: context)
         item.websiteUrl = "https://example.com/search"
+        item.dateAdded = Date()
       }
       await controller.flushPendingWrites()
     }
@@ -218,6 +219,7 @@ struct MacDataControllerTests {
     sessionA.perform { context in
       let item = RecentSearch(context: context)
       item.websiteUrl = "https://another.example/search"
+      item.dateAdded = Date()
     }
     await sessionA.flushPendingWrites()
     RecentSearch.removeAll(controller: sessionA)
