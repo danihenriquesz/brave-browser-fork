@@ -4,7 +4,7 @@
 
 import Foundation
 
-struct MobileProfile: Equatable, Sendable {
+public struct MobileProfile: Equatable, Sendable {
   let id: UUID?
   let name: String
 }
