@@ -237,6 +237,30 @@ struct MacDataControllerTests {
     precondition(Domain.walletPermissions(forUrl: dapp, coin: .eth, controller: sessionA) == [])
     precondition(Domain.walletPermissions(forUrl: dapp, coin: .eth, controller: sessionB) == ["B"])
 
+    let token = BraveWallet.BlockchainToken(
+      contractAddress: "0x123", name: "Test", logo: "", isCompressed: false,
+      isErc20: true, isErc721: false, isErc1155: false, splTokenProgram: .unknown,
+      isNft: false, isSpam: false, symbol: "TST", decimals: 18, visible: true,
+      tokenId: "", coingeckoId: "", chainId: "test", coin: .eth, zcashTokenType: .none
+    )
+    DataController.shared = sessionB
+    await WalletUserAsset.addUserAsset(token: token, controller: sessionA)
+    await WalletUserAsset.addUserAsset(token: token, controller: sessionB)
+    await WalletUserAssetBalance.updateBalance(for: token, balance: "100", account: "one", controller: sessionA)
+    await WalletUserAssetBalance.updateBalance(for: token, balance: "200", account: "one", controller: sessionB)
+    await sessionA.flushPendingWrites()
+    await sessionB.flushPendingWrites()
+    precondition(WalletUserAsset.getUserAsset(token: token, context: sessionA.profileViewContext) != nil)
+    precondition(WalletUserAsset.getUserAsset(token: token, context: sessionB.profileViewContext) != nil)
+    precondition(WalletUserAssetBalance.getBalances(context: sessionA.profileViewContext)?.first?.balance == "100")
+    precondition(WalletUserAssetBalance.getBalances(context: sessionB.profileViewContext)?.first?.balance == "200")
+    await WalletUserAssetBalance.removeBalances(controller: sessionA)
+    await WalletUserAssetGroup.removeAllGroup(controller: sessionA)
+    await sessionA.flushPendingWrites()
+    precondition(WalletUserAssetBalance.getBalances(context: sessionA.profileViewContext)?.isEmpty == true)
+    precondition(WalletUserAssetBalance.getBalances(context: sessionB.profileViewContext)?.first?.balance == "200")
+    precondition(WalletUserAsset.getUserAsset(token: token, context: sessionB.profileViewContext) != nil)
+
     for controller in [sessionA, sessionB] {
       controller.perform { context in
         let item = RecentSearch(context: context)

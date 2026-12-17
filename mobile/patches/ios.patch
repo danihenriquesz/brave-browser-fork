@@ -3131,7 +3131,7 @@ index 8703286c..3411e952 100644
                    handler(accounts)
                    dismissAction()
 diff --git a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/CryptoStore.swift b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/CryptoStore.swift
-index 624a80d2..40613a3e 100644
+index 624a80d2..2f195db7 100644
 --- a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/CryptoStore.swift
 +++ b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/CryptoStore.swift
 @@ -8,6 +8,7 @@ import BraveUI
@@ -3162,7 +3162,7 @@ index 624a80d2..40613a3e 100644
    ) {
      self.keyringService = keyringService
      self.rpcService = rpcService
-@@ -138,6 +143,8 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
+@@ -138,13 +143,17 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
      self.bitcoinWalletService = bitcoinWalletService
      self.zcashWalletService = zcashWalletService
      self.cardanoWalletService = cardanoWalletService
@@ -3171,7 +3171,17 @@ index 624a80d2..40613a3e 100644
      self.userAssetManager = WalletUserAssetManager(
        keyringService: keyringService,
        rpcService: rpcService,
-@@ -191,14 +198,15 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
+       walletService: walletService,
+       txService: txService,
+       bitcoinWalletService: bitcoinWalletService,
+-      zcashWalletService: zcashWalletService
++      zcashWalletService: zcashWalletService,
++      mobileProfile: mobileProfile,
++      dataController: dataController
+     )
+     self.origin = origin
+ 
+@@ -191,14 +200,15 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
      self.keyringServiceObserver = KeyringServiceObserver(
        keyringService: keyringService,
        _walletReset: { [weak self] in
@@ -3190,7 +3200,34 @@ index 624a80d2..40613a3e 100644
        },
        _walletCreated: {
          // 1. We don't need to rely on this observer method to migrate user visible assets
-@@ -457,7 +465,9 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
+@@ -215,15 +225,19 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
+           // 1. reset wallet user asset migration flag
+           // 2. wipe user assets local storage
+           // 3. migrate user assets with new keyring
+-          guard let isUpdatingUserAssets = self?.isUpdatingUserAssets, !isUpdatingUserAssets else {
++          guard let self, !self.isUpdatingUserAssets else {
+             return
+           }
+-          self?.isUpdatingUserAssets = true
+-          Preferences.Wallet.migrateCoreToWalletUserAssetCompleted.reset()
+-          Preferences.Wallet.migrateWalletUserAssetToCoreCompleted.reset()
+-          await self?.userAssetManager.removeUserAssetsAndBalances(for: nil)
+-          await self?.userAssetManager.migrateUserAssets()
+-          self?.isUpdatingUserAssets = false
++          self.isUpdatingUserAssets = true
++          for option in [
++            Preferences.Wallet.migrateCoreToWalletUserAssetCompleted,
++            Preferences.Wallet.migrateWalletUserAssetToCoreCompleted,
++          ] {
++            try? option.write(option.defaultValue, for: self.mobileProfile)
++          }
++          await self.userAssetManager.removeUserAssetsAndBalances(for: nil)
++          await self.userAssetManager.migrateUserAssets()
++          self.isUpdatingUserAssets = false
+         }
+       },
+       _locked: { [weak self] in
+@@ -457,7 +471,9 @@ public class CryptoStore: ObservableObject, WalletObserverStore {
      keyringService: keyringService,
      walletService: walletService,
      rpcService: rpcService,
@@ -3201,6 +3238,15 @@ index 624a80d2..40613a3e 100644
    )
  
    func prepare(isInitialOpen: Bool = false) {
+@@ -658,7 +674,7 @@ extension CryptoStore: PreferencesObserver {
+   public func preferencesDidChange(for key: String) {
+     Task { @MainActor in
+       // we are only observing `Preferences.Wallet.migrateCoreToWalletUserAssetCompleted`
+-      if Preferences.Wallet.migrateCoreToWalletUserAssetCompleted.value,
++      if (try? Preferences.Wallet.migrateCoreToWalletUserAssetCompleted.read(for: self.mobileProfile)) == true,
+         !autoDiscoveredAssets.isEmpty
+       {
+         for asset in autoDiscoveredAssets {
 diff --git a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift
 index e92fe984..9fd5218d 100644
 --- a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift
@@ -3349,7 +3395,7 @@ index c628b3ae..eaade8f9 100644
    }
  }
 diff --git a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/SettingsStore.swift b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/SettingsStore.swift
-index 34453131..6381f320 100644
+index 34453131..a0796c6e 100644
 --- a/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/SettingsStore.swift
 +++ b/ios/brave-ios/Sources/BraveWallet/Crypto/Stores/SettingsStore.swift
 @@ -9,6 +9,7 @@ import Data
@@ -3399,7 +3445,7 @@ index 34453131..6381f320 100644
      self.setupObservers()
    }
  
-@@ -209,10 +218,10 @@ public class SettingsStore: ObservableObject, WalletObserverStore {
+@@ -209,24 +218,27 @@ public class SettingsStore: ObservableObject, WalletObserverStore {
    func reset() {
      walletService.reset()
  
@@ -3413,7 +3459,30 @@ index 34453131..6381f320 100644
      }
  
      defaultEthWallet = .braveWallet
-@@ -244,7 +253,9 @@ public class SettingsStore: ObservableObject, WalletObserverStore {
+     defaultSolWallet = .braveWallet
+     defaultCardanoWallet = .braveWallet
+ 
+-    Preferences.Wallet.displayWeb3Notifications.reset()
+-    Preferences.Wallet.migrateCoreToWalletUserAssetCompleted.reset()
+-    Preferences.Wallet.migrateWalletUserAssetToCoreCompleted.reset()
+-    // onboarding
+-    Preferences.Wallet.isOnboardingCompleted.reset()
++    for option in [
++      Preferences.Wallet.displayWeb3Notifications,
++      Preferences.Wallet.migrateCoreToWalletUserAssetCompleted,
++      Preferences.Wallet.migrateWalletUserAssetToCoreCompleted,
++      Preferences.Wallet.isOnboardingCompleted,
++    ] {
++      try? option.write(option.defaultValue, for: mobileProfile)
++    }
+ 
+     Task { @MainActor in
+-      await WalletUserAssetGroup.removeAllGroup()
++      await WalletUserAssetGroup.removeAllGroup(controller: self.dataController)
+     }
+   }
+ 
+@@ -244,7 +256,9 @@ public class SettingsStore: ObservableObject, WalletObserverStore {
      if let manageSiteConnectionsStore = manageSiteConnectionsStore {
        return manageSiteConnectionsStore
      }
@@ -3698,6 +3767,333 @@ index 82f4fd7c..cfe9baea 100644
          )
        }
        self.requests.removeAll(where: { $0.requestingOrigin == origin && $0.coinType == coinType })
+diff --git a/ios/brave-ios/Sources/BraveWallet/WalletUserAssetManager.swift b/ios/brave-ios/Sources/BraveWallet/WalletUserAssetManager.swift
+index cf3834eb..bac23571 100644
+--- a/ios/brave-ios/Sources/BraveWallet/WalletUserAssetManager.swift
++++ b/ios/brave-ios/Sources/BraveWallet/WalletUserAssetManager.swift
+@@ -8,6 +8,7 @@ import CoreData
+ import Data
+ import Foundation
+ import Preferences
++import Shared
+ 
+ public protocol WalletUserAssetDataObserver: AnyObject {
+   /// This will be trigger when a balance refresh has been finished
+@@ -93,6 +94,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+   private let txService: BraveWalletTxService
+   private let bitcoinWalletService: BraveWalletBitcoinWalletService
+   private let zcashWalletService: BraveWalletZCashWalletService
++  private let mobileProfile: MobileProfile
++  private let dataController: DataController
+ 
+   private var keyringServiceObserver: KeyringServiceObserver?
+   private var txServiceObserver: TxServiceObserver?
+@@ -112,7 +115,9 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     walletService: BraveWalletBraveWalletService,
+     txService: BraveWalletTxService,
+     bitcoinWalletService: BraveWalletBitcoinWalletService,
+-    zcashWalletService: BraveWalletZCashWalletService
++    zcashWalletService: BraveWalletZCashWalletService,
++    mobileProfile: MobileProfile = BrowserProfileSession.current,
++    dataController: DataController = .shared
+   ) {
+     self.keyringService = keyringService
+     self.rpcService = rpcService
+@@ -120,6 +125,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     self.txService = txService
+     self.bitcoinWalletService = bitcoinWalletService
+     self.zcashWalletService = zcashWalletService
++    self.mobileProfile = mobileProfile
++    self.dataController = dataController
+ 
+     setupObservers()
+   }
+@@ -139,11 +146,12 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+       _unlocked: { [weak self] in
+         Task { @MainActor [self] in
+           // migrate `account.address` with `account.accountId.uniqueKey` (`account.id`)
+-          if !Preferences.Wallet.migrateCacheKeyCompleted.value {
+-            await self?.migrateCacheKey()
+-            self?.refreshBalances()
++          guard let self else { return }
++          if (try? Preferences.Wallet.migrateCacheKeyCompleted.read(for: self.mobileProfile)) != true {
++            await self.migrateCacheKey()
++            self.refreshBalances()
+           } else {
+-            self?.refreshBalances()
++            self.refreshBalances()
+           }
+         }
+       },
+@@ -181,7 +189,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     includingUserDeleted: Bool
+   ) async -> [NetworkAssets] {
+     let locallyDeletedTokens: [BraveWallet.BlockchainToken] =
+-      WalletUserAsset.getAllUserDeletedUserAssets()?
++      WalletUserAsset.getAllUserDeletedUserAssets(context: self.dataController.profileViewContext)?
+       .map { $0.blockchainToken } ?? []
+     let locallyDeletedTokenIds: Set<String> = Set(locallyDeletedTokens.map { $0.id })
+ 
+@@ -214,12 +222,12 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     let networkIds = networks.map { $0.chainId }
+ 
+     let locallyDeletedTokens: [BraveWallet.BlockchainToken] =
+-      WalletUserAsset.getAllUserDeletedUserAssets()?
++      WalletUserAsset.getAllUserDeletedUserAssets(context: self.dataController.profileViewContext)?
+       .map { $0.blockchainToken } ?? []
+     let locallyDeletedTokenIds: Set<String> = Set(locallyDeletedTokens.map { $0.id.lowercased() })
+ 
+     let locallyHiddenTokens: [BraveWallet.BlockchainToken] =
+-      WalletUserAsset.getAllUserAssets(visible: false)?
++      WalletUserAsset.getAllUserAssets(visible: false, context: self.dataController.profileViewContext)?
+       .map { $0.blockchainToken } ?? []
+     let locallyHiddenTokenIds: Set<String> = Set(locallyHiddenTokens.map { $0.id.lowercased() })
+ 
+@@ -268,7 +276,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+   ) async -> [NetworkAssets] {
+     let networkIds = networks.map { $0.chainId }
+     let locallyDeletedTokens: [BraveWallet.BlockchainToken] =
+-      WalletUserAsset.getAllUserDeletedUserAssets()?
++      WalletUserAsset.getAllUserDeletedUserAssets(context: self.dataController.profileViewContext)?
+       .map { $0.blockchainToken } ?? []
+ 
+     let userAssetsFromService = await walletService.allUserAssets()
+@@ -295,11 +303,11 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+   }
+ 
+   public func getAllUserDeletedUserAssets() -> [WalletUserAsset] {
+-    WalletUserAsset.getAllUserDeletedUserAssets() ?? []
++    WalletUserAsset.getAllUserDeletedUserAssets(context: self.dataController.profileViewContext) ?? []
+   }
+ 
+   public func getUserAsset(_ asset: BraveWallet.BlockchainToken) -> WalletUserAsset? {
+-    WalletUserAsset.getUserAsset(token: asset)
++    WalletUserAsset.getUserAsset(token: asset, context: self.dataController.profileViewContext)
+   }
+ 
+   @discardableResult @MainActor public func addUserAsset(
+@@ -307,7 +315,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     isAutoDiscovery: Bool
+   ) async -> Bool {
+     // update database
+-    if let existedAsset = WalletUserAsset.getUserAsset(token: token) {
++    if let existedAsset = WalletUserAsset.getUserAsset(token: token, context: self.dataController.profileViewContext) {
+       if isAutoDiscovery, existedAsset.isDeletedByUser {
+         // Auto-discovered asset but deleted by user
+         // do not update database or re-add it
+@@ -328,7 +336,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+           for: token,
+           visible: true,
+           isSpam: false,
+-          isDeletedByUser: false
++          isDeletedByUser: false,
++          controller: self.dataController
+         )
+         await refreshBalance(for: token)
+ 
+@@ -358,7 +367,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     } else {
+       // does not exist in database
+       // add it to database
+-      await WalletUserAsset.addUserAsset(token: token)
++      await WalletUserAsset.addUserAsset(token: token, controller: self.dataController)
+       await refreshBalance(for: token)
+ 
+       // update WalletService
+@@ -410,7 +419,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+       for: token,
+       visible: visible,
+       isSpam: isSpam,
+-      isDeletedByUser: isDeletedByUser
++      isDeletedByUser: isDeletedByUser,
++      controller: self.dataController
+     )
+     if token.visible != visible {
+       // update visibility in WalletService
+@@ -440,7 +450,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+ 
+   @MainActor public func removeGroup(for groupId: String) async {
+     await WalletUserAssetGroup.removeGroup(
+-      groupId
++      groupId, controller: self.dataController
+     )
+     retrieveAllDataObserver().forEach {
+       $0.userAssetUpdated()
+@@ -448,7 +458,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+   }
+ 
+   @MainActor public func migrateUserAssets() async {
+-    if !Preferences.Wallet.migrateCoreToWalletUserAssetCompleted.value {
++    if (try? Preferences.Wallet.migrateCoreToWalletUserAssetCompleted.read(for: mobileProfile)) != true {
+       await migrateUserAssets(
+         for: Array(WalletConstants.supportedCoinTypes())
+       )
+@@ -476,17 +486,17 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+       // For WebUI, we need to migrate any assets that were added by user post
+       // `Preferences.Wallet.migrateCoreToWalletUserAssetCompleted`
+       // back to WalletService
+-      if !Preferences.Wallet.migrateWalletUserAssetToCoreCompleted.value {
++      if (try? Preferences.Wallet.migrateWalletUserAssetToCoreCompleted.read(for: mobileProfile)) != true {
+         let userAssetsFromService = await walletService.allUserAssets()
+         let userAssetsFromData =
+-          WalletUserAsset.getAllUserAssets().map { $0.blockchainToken }
++          WalletUserAsset.getAllUserAssets(context: self.dataController.profileViewContext).map { $0.blockchainToken }
+         let newAssets = userAssetsFromData.filter { tokenFromData in
+           !userAssetsFromService.contains { tokenFromService in
+             tokenFromService.id.caseInsensitiveCompare(tokenFromData.id) == .orderedSame
+           }
+         }
+         await walletService.addUserAssets(newAssets)
+-        Preferences.Wallet.migrateWalletUserAssetToCoreCompleted.value = true
++        try? Preferences.Wallet.migrateWalletUserAssetToCoreCompleted.write(true, for: mobileProfile)
+       }
+     }
+   }
+@@ -495,7 +505,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     for token: BraveWallet.BlockchainToken?,
+     account: String?
+   ) -> [WalletUserAssetBalance]? {
+-    WalletUserAssetBalance.getBalances(for: token, account: account)
++    WalletUserAssetBalance.getBalances(for: token, account: account, context: self.dataController.profileViewContext)
+   }
+ 
+   @MainActor public func updateAssetBalance(
+@@ -506,7 +516,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     await WalletUserAssetBalance.updateBalance(
+       for: token,
+       balance: balance,
+-      account: account
++      account: account,
++      controller: self.dataController
+     )
+   }
+ 
+@@ -514,7 +525,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     for token: BraveWallet.BlockchainToken
+   ) async {
+     await WalletUserAssetBalance.removeBalances(
+-      for: token
++      for: token, controller: self.dataController
+     )
+     retrieveAllDataObserver().forEach {
+       $0.cachedBalanceRefreshed()
+@@ -525,7 +536,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     for network: BraveWallet.NetworkInfo
+   ) async {
+     await WalletUserAssetBalance.removeBalances(
+-      for: network
++      for: network, controller: self.dataController
+     )
+   }
+ 
+@@ -562,7 +573,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+                   await WalletUserAssetBalance.updateBalance(
+                     for: btc,
+                     balance: String(btcBalance),
+-                    account: account.id
++                    account: account.id,
++                    controller: self.dataController
+                   )
+                 }
+               } else if account.coin == .zec {
+@@ -577,7 +589,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+                   await WalletUserAssetBalance.updateBalance(
+                     for: zec,
+                     balance: String(zecBalance),
+-                    account: account.id
++                    account: account.id,
++                    controller: self.dataController
+                   )
+                 }
+               } else {
+@@ -598,7 +611,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+                     await WalletUserAssetBalance.updateBalance(
+                       for: token,
+                       balance: String(tokenBalanceForAccount.value),
+-                      account: account.id
++                      account: account.id,
++                      controller: self.dataController
+                     )
+                   }
+                 }
+@@ -618,11 +632,11 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     await withTaskGroup(of: Void.self) { group in
+       group.addTask {
+         if let network {
+-          await WalletUserAssetGroup.removeGroup(network.walletUserAssetGroupId)
+-          await WalletUserAssetBalance.removeBalances(for: network)
++          await WalletUserAssetGroup.removeGroup(network.walletUserAssetGroupId, controller: self.dataController)
++          await WalletUserAssetBalance.removeBalances(for: network, controller: self.dataController)
+         } else {
+-          await WalletUserAssetGroup.removeAllGroup()
+-          await WalletUserAssetBalance.removeBalances()
++          await WalletUserAssetGroup.removeAllGroup(controller: self.dataController)
++          await WalletUserAssetBalance.removeBalances(controller: self.dataController)
+         }
+       }
+     }
+@@ -657,7 +671,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+             await WalletUserAssetBalance.updateBalance(
+               for: token,
+               balance: String(tokenBalance ?? 0),
+-              account: account.id
++              account: account.id,
++              controller: self.dataController
+             )
+           }
+         }
+@@ -670,7 +685,7 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+     networks: [BraveWallet.NetworkInfo]
+   ) -> [BraveWallet.CoinType] {
+     guard
+-      let assetGroupIds = WalletUserAssetGroup.getAllGroups()?.map({ group in
++      let assetGroupIds = WalletUserAssetGroup.getAllGroups(context: self.dataController.profileViewContext)?.map({ group in
+         group.groupId
+       })
+     else { return WalletConstants.supportedCoinTypes().elements }
+@@ -693,8 +708,8 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+       fetchedUserAssets["\(networkAsset.network.coin.rawValue).\(networkAsset.network.chainId)"] =
+         networkAsset.tokens
+     }
+-    await WalletUserAsset.migrateVisibleAssets(fetchedUserAssets)
+-    Preferences.Wallet.migrateCoreToWalletUserAssetCompleted.value = true
++    await WalletUserAsset.migrateVisibleAssets(fetchedUserAssets, controller: self.dataController)
++    try? Preferences.Wallet.migrateCoreToWalletUserAssetCompleted.write(true, for: mobileProfile)
+   }
+ 
+   private func retrieveAllDataObserver() -> [WalletUserAssetDataObserver] {
+@@ -704,14 +719,14 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+   @MainActor private func migrateCacheKey() async {
+     let allAccounts = await keyringService.allAccountInfos()
+     // balance
+-    if let allBalances = WalletUserAssetBalance.getBalances() {
++    if let allBalances = WalletUserAssetBalance.getBalances(context: self.dataController.profileViewContext) {
+       await withTaskGroup(
+         of: Void.self,
+         body: { @MainActor group in
+           for balance in allBalances {
+             if let account = allAccounts.first(where: { $0.address == balance.accountAddress }) {
+               group.addTask { @MainActor in
+-                await WalletUserAssetBalance.updateAccountAddress(for: account)
++                await WalletUserAssetBalance.updateAccountAddress(for: account, controller: self.dataController)
+               }
+             }
+           }
+@@ -719,12 +734,12 @@ public class WalletUserAssetManager: WalletUserAssetManagerType, WalletObserverS
+       )
+     }
+ 
+-    Preferences.Wallet.migrateCacheKeyCompleted.value = true
++    try? Preferences.Wallet.migrateCacheKeyCompleted.write(true, for: mobileProfile)
+   }
+ 
+   @MainActor public func alignTokenVisibilityServiceAndCD() async {
+     let locallyHiddenTokens: [BraveWallet.BlockchainToken] =
+-      WalletUserAsset.getAllUserAssets(visible: false)?
++      WalletUserAsset.getAllUserAssets(visible: false, context: self.dataController.profileViewContext)?
+       .map { $0.blockchainToken } ?? []
+     let visibleTokensFromService =
+       await walletService.allUserAssets()
 diff --git a/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift b/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift
 index 91c6f13c..553145f3 100644
 --- a/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift
@@ -3729,7 +4125,7 @@ index 91c6f13c..553145f3 100644
              fromRemoteContextSave: changes,
              into: contextsToUpdate
 diff --git a/ios/brave-ios/Sources/Data/models/DataController.swift b/ios/brave-ios/Sources/Data/models/DataController.swift
-index db9acee8..9413c17c 100644
+index db9acee8..a445a21d 100644
 --- a/ios/brave-ios/Sources/Data/models/DataController.swift
 +++ b/ios/brave-ios/Sources/Data/models/DataController.swift
 @@ -20,8 +20,10 @@ public enum WriteContext {
@@ -3882,10 +4278,15 @@ index db9acee8..9413c17c 100644
      }
    }
  
-@@ -147,6 +193,10 @@ public class DataController {
+@@ -147,6 +193,15 @@ public class DataController {
      return DataController.shared.container.viewContext
    }
  
++  /// The view context belonging to this controller, even after another profile is selected.
++  public var profileViewContext: NSManagedObjectContext {
++    container.viewContext
++  }
++
 +  var boundViewContext: NSManagedObjectContext {
 +    container.viewContext
 +  }
@@ -3893,7 +4294,7 @@ index db9acee8..9413c17c 100644
    // Context object also allows us access to all persistent container data if needed.
    static var viewContext: NSManagedObjectContext {
      return DataController.shared.container.viewContext
-@@ -188,8 +238,9 @@ public class DataController {
+@@ -188,8 +243,9 @@ public class DataController {
      container.viewContext.automaticallyMergesChangesFromParent = true
    }
  
@@ -3905,7 +4306,7 @@ index db9acee8..9413c17c 100644
      // In theory, the merge policy should not matter
      // since all operations happen on a synchronized operation queue.
      // But in case of any bugs it's better to have one, so the app won't crash for users.
-@@ -197,9 +248,16 @@ public class DataController {
+@@ -197,9 +253,16 @@ public class DataController {
      return backgroundContext
    }
  
@@ -4574,6 +4975,212 @@ index 3c505ec6..ac19bd74 100644
        let predicate = NSPredicate(format: "\(#keyPath(SessionTabGroup.sessionTabs)).@count == 0")
        all(where: predicate, context: context)?.forEach {
          context.delete($0)
+diff --git a/ios/brave-ios/Sources/Data/models/WalletUserAsset.swift b/ios/brave-ios/Sources/Data/models/WalletUserAsset.swift
+index 9f4a3b3c..07d30fd8 100644
+--- a/ios/brave-ios/Sources/Data/models/WalletUserAsset.swift
++++ b/ios/brave-ios/Sources/Data/models/WalletUserAsset.swift
+@@ -168,10 +168,10 @@ public final class WalletUserAsset: NSManagedObject, CRUD {
+   }
+ 
+   public static func migrateVisibleAssets(
+-    _ assets: [String: [BraveWallet.BlockchainToken]]
++    _ assets: [String: [BraveWallet.BlockchainToken]], controller: DataController = .shared
+   ) async {
+     await withCheckedContinuation { continuation in
+-      DataController.perform(context: .new(inMemory: false), save: false) { context in
++      controller.perform(save: false) { context in
+         for groupId in assets.keys {
+           guard let assetsInOneGroup = assets[groupId] else { return }
+           let group =
+@@ -196,10 +196,11 @@ public final class WalletUserAsset: NSManagedObject, CRUD {
+     for token: BraveWallet.BlockchainToken,
+     visible: Bool,
+     isSpam: Bool,
+-    isDeletedByUser: Bool
++    isDeletedByUser: Bool,
++    controller: DataController = .shared
+   ) async {
+     await withCheckedContinuation { @MainActor continuation in
+-      DataController.perform(context: .new(inMemory: false), save: false) { context in
++      controller.perform(save: false) { context in
+         if let asset = WalletUserAsset.first(
+           where: NSPredicate(
+             format: "contractAddress ==[c] %@ AND chainId == %@ AND symbol == %@ AND tokenId == %@",
+@@ -235,10 +236,10 @@ public final class WalletUserAsset: NSManagedObject, CRUD {
+   }
+ 
+   public static func addUserAsset(
+-    token: BraveWallet.BlockchainToken
++    token: BraveWallet.BlockchainToken, controller: DataController = .shared
+   ) async {
+     await withCheckedContinuation { continuation in
+-      DataController.perform(context: .new(inMemory: false), save: false) { context in
++      controller.perform(save: false) { context in
+         let groupId = token.walletUserAssetGroupId
+         let group =
+           WalletUserAssetGroup.getGroup(groupId: groupId, context: context)
+@@ -257,21 +258,19 @@ public final class WalletUserAsset: NSManagedObject, CRUD {
+   }
+ 
+   public static func removeUserAsset(
+-    token: BraveWallet.BlockchainToken
++    token: BraveWallet.BlockchainToken, controller: DataController = .shared
+   ) async {
+     await withCheckedContinuation { continuation in
+-      WalletUserAsset.deleteAll(
+-        predicate: NSPredicate(
+-          format: "contractAddress == %@ AND chainId == %@ AND symbol == %@ AND tokenId == %@",
+-          token.contractAddress,
+-          token.chainId,
+-          token.symbol,
+-          token.tokenId
+-        ),
+-        completion: {
+-          continuation.resume()
+-        }
+-      )
++      controller.perform { context in
++        WalletUserAsset.deleteAll(
++          predicate: NSPredicate(
++            format: "contractAddress == %@ AND chainId == %@ AND symbol == %@ AND tokenId == %@",
++            token.contractAddress, token.chainId, token.symbol, token.tokenId
++          ),
++          context: .existing(context),
++          completion: { continuation.resume() }
++        )
++      }
+     }
+   }
+ }
+diff --git a/ios/brave-ios/Sources/Data/models/WalletUserAssetBalance.swift b/ios/brave-ios/Sources/Data/models/WalletUserAssetBalance.swift
+index 14456f56..e00c8f53 100644
+--- a/ios/brave-ios/Sources/Data/models/WalletUserAssetBalance.swift
++++ b/ios/brave-ios/Sources/Data/models/WalletUserAssetBalance.swift
+@@ -61,7 +61,7 @@ public final class WalletUserAssetBalance: NSManagedObject, CRUD {
+   ) -> [WalletUserAssetBalance]? {
+     if asset == nil, account == nil {
+       // all `WalletAssetBalnce` with no restriction on assets or accounts
+-      return WalletUserAssetBalance.all()
++      return WalletUserAssetBalance.all(context: context ?? DataController.viewContext)
+     } else if let asset, account == nil {
+       let predicate = NSPredicate(
+         format: "contractAddress == %@ && chainId == %@ && symbol == %@ && tokenId == %@",
+@@ -100,10 +100,11 @@ public final class WalletUserAssetBalance: NSManagedObject, CRUD {
+   public static func updateBalance(
+     for asset: BraveWallet.BlockchainToken,
+     balance: String,
+-    account: String
++    account: String,
++    controller: DataController = .shared
+   ) async {
+     await withCheckedContinuation { continuation in
+-      DataController.perform(context: .new(inMemory: false), save: false) { context in
++      controller.perform(save: false) { context in
+         let predicate = NSPredicate(
+           format:
+             "contractAddress == %@ && chainId == %@ && symbol == %@ && tokenId == %@ && accountAddress == %@",
+@@ -139,7 +140,8 @@ public final class WalletUserAssetBalance: NSManagedObject, CRUD {
+   ///     - completion: An optional completion block
+   public static func removeBalances(
+     for asset: BraveWallet.BlockchainToken? = nil,
+-    account: String? = nil
++    account: String? = nil,
++    controller: DataController = .shared
+   ) async {
+     await withCheckedContinuation { continuation in
+       var predicate: NSPredicate?
+@@ -162,10 +164,10 @@ public final class WalletUserAssetBalance: NSManagedObject, CRUD {
+           asset.tokenId
+         )
+       }
+-      WalletUserAssetBalance.deleteAll(
+-        predicate: predicate
+-      ) {
+-        continuation.resume()
++      controller.perform { context in
++        WalletUserAssetBalance.deleteAll(
++          predicate: predicate, context: .existing(context)
++        ) { continuation.resume() }
+       }
+     }
+   }
+@@ -175,14 +177,14 @@ public final class WalletUserAssetBalance: NSManagedObject, CRUD {
+   ///     will be removed
+   ///     - completion: An optional completion block
+   public static func removeBalances(
+-    for network: BraveWallet.NetworkInfo
++    for network: BraveWallet.NetworkInfo, controller: DataController = .shared
+   ) async {
+     await withCheckedContinuation { continuation in
+       let predict = NSPredicate(format: "chainId == %@", network.chainId)
+-      WalletUserAssetBalance.deleteAll(
+-        predicate: predict
+-      ) {
+-        continuation.resume()
++      controller.perform { context in
++        WalletUserAssetBalance.deleteAll(
++          predicate: predict, context: .existing(context)
++        ) { continuation.resume() }
+       }
+     }
+   }
+@@ -190,10 +192,10 @@ public final class WalletUserAssetBalance: NSManagedObject, CRUD {
+   /// - Parameters:
+   ///     - account: `BraveWallet.AccountInfo`, the account that we need to update the value of `accountAddress`
+   public static func updateAccountAddress(
+-    for account: BraveWallet.AccountInfo
++    for account: BraveWallet.AccountInfo, controller: DataController = .shared
+   ) async {
+     await withCheckedContinuation { continuation in
+-      DataController.perform(context: .new(inMemory: false), save: false) { context in
++      controller.perform(save: false) { context in
+         let predicate = NSPredicate(
+           format: "accountAddress == %@",
+           account.address
+diff --git a/ios/brave-ios/Sources/Data/models/WalletUserAssetGroup.swift b/ios/brave-ios/Sources/Data/models/WalletUserAssetGroup.swift
+index 5601dc62..8642795d 100644
+--- a/ios/brave-ios/Sources/Data/models/WalletUserAssetGroup.swift
++++ b/ios/brave-ios/Sources/Data/models/WalletUserAssetGroup.swift
+@@ -48,27 +48,29 @@ public final class WalletUserAssetGroup: NSManagedObject, CRUD {
+     WalletUserAssetGroup.all(context: context ?? DataController.viewContext)
+   }
+ 
+-  public static func removeGroup(_ groupId: String) async {
++  public static func removeGroup(_ groupId: String, controller: DataController = .shared) async {
+     await withCheckedContinuation { continuation in
+-      WalletUserAssetGroup.deleteAll(
+-        predicate: NSPredicate(format: "groupId == %@", groupId)
+-      ) {
+-        continuation.resume()
++      controller.perform { context in
++        WalletUserAssetGroup.deleteAll(
++          predicate: NSPredicate(format: "groupId == %@", groupId),
++          context: .existing(context)
++        ) { continuation.resume() }
+       }
+     }
+   }
+ 
+-  public static func removeAllGroup() async {
++  public static func removeAllGroup(controller: DataController = .shared) async {
+     await withCheckedContinuation { continuation in
+-      WalletUserAssetGroup.deleteAll {
+-        continuation.resume()
++      controller.perform { context in
++        WalletUserAssetGroup.deleteAll(context: .existing(context)) { continuation.resume() }
+       }
+     }
+   }
+ 
+-  public static func groupExists(groupId: String) -> Bool {
++  public static func groupExists(groupId: String, controller: DataController = .shared) -> Bool {
+     if let count = WalletUserAssetGroup.count(
+-      predicate: NSPredicate(format: "groupId == %@", groupId)
++      predicate: NSPredicate(format: "groupId == %@", groupId),
++      context: controller.profileViewContext
+     ), count > 0 {
+       return true
+     }
 diff --git a/ios/brave-ios/Sources/Preferences/Preferences.swift b/ios/brave-ios/Sources/Preferences/Preferences.swift
 index 3a3f2623..ba02a242 100644
 --- a/ios/brave-ios/Sources/Preferences/Preferences.swift

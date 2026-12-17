@@ -7,12 +7,15 @@ on:
       - 'mobile/tests/*Preferences*'
       - 'mobile/tests/*DataController*'
       - 'mobile/tests/*WalletProfile*'
+      - 'mobile/tests/*WalletAsset*'
+      - 'mobile/tests/*WalletRequest*'
       - 'mobile/tests/*ProfileLoader*'
       - 'mobile/tests/*ProfileWebKit*'
       - 'mobile/tests/*UserScriptProfile*'
       - 'mobile/tests/*QuickSearchProfile*'
       - 'mobile/tests/*SwitchCoordinator*'
       - 'mobile/overlay/ios/brave-ios/Sources/Shared/ProfileSwitchCoordinator.swift'
+      - 'mobile/overlay/ios/brave-ios/Sources/Brave/Frontend/Settings/MobileProfilesView.swift'
       - 'mobile/tests/check-ios-foundation-macos.sh'
       - '.github/workflows/profile-foundation-macos.yml'
 permissions:
@@ -48,6 +51,9 @@ jobs:
             /ios/brave-ios/Sources/Data/models/RecentlyClosed.swift \
             /ios/brave-ios/Sources/Data/models/RecentSearches.swift \
             /ios/brave-ios/Sources/Data/models/Domain.swift \
+            /ios/brave-ios/Sources/Data/models/WalletUserAsset.swift \
+            /ios/brave-ios/Sources/Data/models/WalletUserAssetGroup.swift \
+            /ios/brave-ios/Sources/Data/models/WalletUserAssetBalance.swift \
             /ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel/contents \
             /ios/brave-ios/Sources/BraveWallet/Keychain.swift \
             /ios/brave-ios/Sources/BraveWallet/WalletProviderPermissionRequestsManager.swift \
@@ -71,6 +77,9 @@ jobs:
             --include=ios/brave-ios/Sources/Data/models/RecentlyClosed.swift \
             --include=ios/brave-ios/Sources/Data/models/RecentSearches.swift \
             --include=ios/brave-ios/Sources/Data/models/Domain.swift \
+            --include=ios/brave-ios/Sources/Data/models/WalletUserAsset.swift \
+            --include=ios/brave-ios/Sources/Data/models/WalletUserAssetGroup.swift \
+            --include=ios/brave-ios/Sources/Data/models/WalletUserAssetBalance.swift \
             --include=ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift \
             --include=ios/brave-ios/Sources/BraveWallet/WalletProviderPermissionRequestsManager.swift \
             --include=ios/brave-ios/Sources/BraveWallet/WalletProviderAccountCreationManager.swift \

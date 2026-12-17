@@ -186,6 +186,43 @@ xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0 -sdk "$ios_
   "$here/../overlay/ios/brave-ios/Sources/Shared/ProfileSwitchCoordinator.swift" \
   "$scratch/LiveProfileBackend.swift"
 
+# Compile the actual SwiftUI profile selector and its caller as separate files.
+mkdir "$scratch/ios-modules"
+cat > "$scratch/IOSBraveCoreSupport.swift" <<'SWIFT'
+import Foundation
+public enum BraveCoreMain {
+  public static func removeMobileProfile(_ id: UUID) -> Bool { true }
+}
+SWIFT
+cat > "$scratch/IOSBraveWalletSupport.swift" <<'SWIFT'
+public final class Keychain {
+  public init() {}
+  public func resetPasswordInKeychain(key: String) {}
+}
+SWIFT
+cat > "$scratch/IOSProfileViewCaller.swift" <<'SWIFT'
+import Foundation
+import Shared
+import SwiftUI
+extension Bundle { static let module = Bundle.main }
+@MainActor func makeProfileView(action: @escaping ProfileSwitchAction) -> some View {
+  MobileProfilesView(switchProfile: action)
+}
+SWIFT
+for module in BraveCore BraveWallet; do
+  xcrun swiftc -emit-module -parse-as-library -swift-version 5 -target arm64-apple-ios17.0 \
+    -sdk "$ios_sdk" -module-name "$module" "$scratch/IOS${module}Support.swift" \
+    -emit-module-path "$scratch/ios-modules/$module.swiftmodule"
+done
+xcrun swiftc -emit-module -parse-as-library -swift-version 5 -target arm64-apple-ios17.0 \
+  -sdk "$ios_sdk" -module-name Shared \
+  "$here/../overlay/ios/brave-ios/Sources/Shared/MobileProfiles.swift" \
+  "$here/../overlay/ios/brave-ios/Sources/Shared/ProfileSwitchCoordinator.swift" \
+  -emit-module-path "$scratch/ios-modules/Shared.swiftmodule"
+xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0 -sdk "$ios_sdk" \
+  -I "$scratch/ios-modules" "$scratch/IOSProfileViewCaller.swift" \
+  "$here/../overlay/ios/brave-ios/Sources/Brave/Frontend/Settings/MobileProfilesView.swift"
+
 # Exercise per-profile WebKit configurations and in-memory private stores.
 cat > "$scratch/BraveCoreSupport.swift" <<'SWIFT'
 public struct FeatureFlag {
@@ -282,7 +319,6 @@ internal_start = domain.index("  private static func walletPermissionKey(")
 internal_end = domain.index("\n  @MainActor public class func allDomainsWithEx", internal_start)
 (scratch / "DomainFixture.swift").write_text(
     "import CoreData\nimport Foundation\n"
-    + "public enum BraveWallet { public enum CoinType: Int { case eth, sol, ada, fil, btc, zec, dot } }\n"
     + "struct URLOrigin { let serialized: String?; init(url: URL) {\n"
     + "  if let scheme = url.scheme, let host = url.host { serialized = scheme + \"://\" + host }\n"
     + "  else { serialized = nil }\n} }\n"
@@ -309,11 +345,15 @@ PY
 xcrun momc "$core/ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel" \
   "$scratch/Model.mom"
 
-swiftc -parse-as-library -module-name Data -I "$scratch" -L "$scratch" -lShared -lBraveShared \
+swiftc -parse-as-library -module-name Data -I "$scratch" -L "$scratch" -lShared -lBraveShared -lBraveCore \
   "$scratch/DataController.swift" "$scratch/InMemoryDataController.swift" \
   "$core/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift" \
   "$scratch/SessionTab.swift" "$scratch/SessionTabGroup.swift" "$scratch/SessionWindow.swift" \
   "$scratch/DomainFixture.swift" \
+  "$here/MacWalletAssetSupport.swift" \
+  "$core/ios/brave-ios/Sources/Data/models/WalletUserAsset.swift" \
+  "$core/ios/brave-ios/Sources/Data/models/WalletUserAssetGroup.swift" \
+  "$core/ios/brave-ios/Sources/Data/models/WalletUserAssetBalance.swift" \
   "$scratch/RecentSearches.swift" \
   "$core/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift" \
   "$scratch/ImageSupport.swift" \
