@@ -42,12 +42,14 @@ jobs:
           git clone --depth 1 --filter=blob:none --no-checkout --branch v1.103.44 \
             https://github.com/brave/brave-core.git "$RUNNER_TEMP/src/brave"
           core="$RUNNER_TEMP/src/brave"
-          (sed -n 's|^--- a/|/|p' mobile/patches/*.patch; echo /package.json) |
+          (sed -n 's|^--- a/|/|p' mobile/patches/*.patch; echo /package.json; echo /ios/brave-ios/Sources/Shared/WeakList.swift) |
             git -C "$core" sparse-checkout set --no-cone --stdin
           git -C "$core" checkout --quiet HEAD
           python3 mobile/prepare.py ios "$core"
           python3 mobile/prepare.py android "$core"
           find "$core/ios" -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
+      - name: Test suspended-window tracking
+        run: bash mobile/tests/check-tab-manager-registry.sh "$RUNNER_TEMP/src/brave"
       - name: Test profile-specific preferences
         run: bash mobile/tests/check-preference-binding.sh "$RUNNER_TEMP/src/brave"
       - name: Verify the Android startup patch against Brave's exact Chromium revision
