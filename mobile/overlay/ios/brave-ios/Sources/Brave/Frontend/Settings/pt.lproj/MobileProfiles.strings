@@ -5,7 +5,7 @@
 "rename" = "Mudar nome";
 "delete" = "Apagar perfil";
 "actions" = "Opções de";
-"explanation" = "Escolhe o perfil a usar quando voltares a abrir o Brave. Cada perfil tem os seus separadores, marcadores, histórico e dados de sites. As transferências e os serviços do sistema são partilhados. Os perfis não bloqueiam o acesso.";
+"explanation" = "Escolhe um perfil para mudar imediatamente. Cada perfil tem os seus separadores, marcadores, histórico e dados de sites. As transferências e os serviços do sistema são partilhados. Os perfis não bloqueiam o acesso.";
 "restart" = "Fecha o Brave por completo no seletor de aplicações e volta a abri-lo para usar o perfil escolhido em todas as janelas.";
 "undo" = "Manter o perfil ativo";
 "name" = "Nome do perfil";

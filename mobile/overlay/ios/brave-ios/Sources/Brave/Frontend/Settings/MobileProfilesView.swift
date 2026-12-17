@@ -13,12 +13,21 @@ private func profileText(_ key: String) -> String {
   NSLocalizedString(key, tableName: "MobileProfiles", bundle: .module, comment: "")
 }
 
-// iPad windows edit one catalogue. Changing the selection never mutates live stores.
+// All iPad windows edit the same catalogue and share one switch in progress.
 @Observable @MainActor
 private final class ProfileEditor {
   static let shared = ProfileEditor()
   private(set) var value = try? BrowserProfileSession.read()
+  private(set) var isSwitching = false
   var runningID: UUID? { BrowserProfileSession.current.id }
+
+  func select(_ profile: MobileProfile, using switchProfile: ProfileSwitchAction) async throws {
+    guard !isSwitching else { throw MobileProfiles.Failure.invalidProfile }
+    isSwitching = true
+    defer { isSwitching = false }
+    try await switchProfile(profile)
+    value = try BrowserProfileSession.read()
+  }
 
   func update(_ change: (inout MobileProfiles) throws -> Void) throws {
     guard var copy = value else { throw MobileProfiles.Failure.invalidProfile }
@@ -50,6 +59,7 @@ private final class ProfileEditor {
 @MainActor
 struct MobileProfilesView: View {
   static var title: String { profileText("title") }
+  let switchProfile: ProfileSwitchAction
 
   @State private var editor = ProfileEditor.shared
   @State private var draft = ""
@@ -66,7 +76,7 @@ struct MobileProfilesView: View {
           ForEach(catalog.profiles) { profile in
             HStack {
               Button {
-                perform { try editor.update { try $0.select(profile.id) } }
+                select(profile)
               } label: {
                 HStack {
                   Text(verbatim: profile.name)
@@ -74,8 +84,6 @@ struct MobileProfilesView: View {
                   Spacer()
                   if profile.id == editor.runningID {
                     Text(profileText("active")).foregroundStyle(.secondary)
-                  } else if profile.id == catalog.selectedID {
-                    Text(profileText("next")).foregroundStyle(.tint)
                   }
                 }
                 .contentShape(Rectangle())
@@ -101,32 +109,26 @@ struct MobileProfilesView: View {
         } footer: {
           Text(profileText("explanation"))
         }
-        if catalog.selectedID != editor.runningID {
-          Section {
-            Text(profileText("restart"))
-            Button(profileText("undo")) {
-              perform { try editor.update { try $0.select(editor.runningID) } }
-            }
-          }
-        }
       } else {
         Text(profileText("failed"))
       }
     }
+    .disabled(editor.isSwitching)
     .navigationTitle(Self.title)
     .alert(profileText(editing == nil ? "add" : "rename"), isPresented: $prompt) {
       TextField(profileText("name"), text: $draft)
       Button(profileText("save")) {
+        var created: MobileProfile?
         perform {
           try editor.update { catalog in
             if let editing {
               try catalog.rename(editing.id, to: draft)
             } else {
-              let created = try catalog.add(draft)
-              try catalog.select(created.id)
+              created = try catalog.add(draft)
             }
           }
         }
+        if let created { select(created) }
       }
       Button(profileText("cancel"), role: .cancel) {}
     }
@@ -152,6 +154,16 @@ struct MobileProfilesView: View {
     editing = profile
     draft = profile?.name ?? ""
     prompt = true
+  }
+
+  private func select(_ profile: MobileProfile) {
+    Task { @MainActor in
+      do {
+        try await editor.select(profile, using: switchProfile)
+      } catch {
+        errorText = profileText("failed")
+      }
+    }
   }
 
   private func perform(_ action: () throws -> Void) {

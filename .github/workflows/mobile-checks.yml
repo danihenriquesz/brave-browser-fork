@@ -50,6 +50,8 @@ jobs:
           find "$core/ios" -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse
       - name: Test suspended-window tracking
         run: bash mobile/tests/check-tab-manager-registry.sh "$RUNNER_TEMP/src/brave"
+      - name: Test live profile window switching
+        run: bash mobile/tests/check-ios-live-profile-backend.sh "$RUNNER_TEMP/src/brave"
       - name: Test profile-specific preferences
         run: bash mobile/tests/check-preference-binding.sh "$RUNNER_TEMP/src/brave"
       - name: Verify the Android startup patch against Brave's exact Chromium revision

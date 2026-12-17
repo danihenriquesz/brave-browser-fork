@@ -7,17 +7,16 @@ are complete.
 
 The branch prepares separate iOS database queues, tab sessions and groups,
 profile preferences, WebKit stores, wallet keychain keys, scene window IDs and
-Chromium profile controllers. `ProfileSwitchCoordinator` defines the ordering,
-rollback and cancellation contract, but no app backend calls it yet. The Mac
-checks use real Foundation, Core Data and WebKit where possible; loader and
-wallet tests use isolated adapters. They do not build or exercise the full app.
+Chromium profile controllers. An initial iOS backend connects the coordinator to
+the profile selector and retains each scene's browser controller while inactive.
+It is unverified in the full app and must not be used for a release yet. The Mac
+checks use real Foundation, Core Data and WebKit where possible; loader, wallet
+and scene lifecycle tests use adapters. They do not exercise the full app.
 
 Remaining work:
 
-- Implement the coordinator backend in the iOS app. Prepare the target first,
-  capture every scene and its tabs, suspend the old profile, flush its writes,
-  activate the target stores and controllers, and commit the catalogue only
-  after the UI is ready. Restore the previous state on every failure.
+- Verify and finish the coordinator backend in the iOS app, including its
+  scene lifecycle, data-store failures, catalogue writes, and rollback.
 - Preserve live regular and private tabs across a switch. Do not write private
   session data to disk unless the user explicitly enabled private persistence.
   Keep each profile's private WebKit store alive while its tabs are suspended.

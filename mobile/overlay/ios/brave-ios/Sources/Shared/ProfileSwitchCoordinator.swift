@@ -4,6 +4,9 @@
 
 import Foundation
 
+/// A browser window requests the shared application lifecycle to switch profiles.
+public typealias ProfileSwitchAction = @MainActor (MobileProfile) async throws -> Void
+
 /// The app supplies the profile-specific browser lifecycle to the coordinator.
 @MainActor
 public protocol ProfileSwitchBackend {

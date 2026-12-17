@@ -186,20 +186,78 @@ index 06d47015..565fe373 100644
  #pragma mark -
  
  - (HTTPSUpgradeExceptionsService*)httpsUpgradeExceptionsService {
+diff --git a/ios/brave-ios/App/iOS/Delegates/AppDelegate.swift b/ios/brave-ios/App/iOS/Delegates/AppDelegate.swift
+index 498432e8..51a838b1 100644
+--- a/ios/brave-ios/App/iOS/Delegates/AppDelegate.swift
++++ b/ios/brave-ios/App/iOS/Delegates/AppDelegate.swift
+@@ -216,25 +216,26 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
+ 
+     Preferences.General.isFirstLaunch.value = false
+ 
++    let launchProfile = AppState.shared.profile
+     Task {
+-      await AppState.shared.profile.searchEngines.loadSearchEngines()
++      await launchProfile.searchEngines.loadSearchEngines()
+       // Search engine setup must be checked outside of 'firstLaunch' loop because of #2770.
+       // There was a bug that when you skipped onboarding, default search engine preference
+       // was not set.
+-      if Preferences.Search.defaultEngineName.value == nil {
+-        AppState.shared.profile.searchEngines.searchEngineSetup()
+-        Preferences.Search.yahooJPPhaseOneCompleted.value = true
+-        Preferences.Search.yahooJPPhaseTwoCompleted.value = true
++      if (try? Preferences.Search.defaultEngineName.read(for: launchProfile.mobileProfile)) == nil {
++        launchProfile.searchEngines.searchEngineSetup()
++        try? Preferences.Search.yahooJPPhaseOneCompleted.write(true, for: launchProfile.mobileProfile)
++        try? Preferences.Search.yahooJPPhaseTwoCompleted.write(true, for: launchProfile.mobileProfile)
+       }
+-      if !Preferences.Search.yahooJPPhaseOneCompleted.value {
++      if (try? Preferences.Search.yahooJPPhaseOneCompleted.read(for: launchProfile.mobileProfile)) == false {
+         // Upgrade from existed version which has a DSE set. Need to insert Yahoo! JAPAN into
+         // the correct position of the ordered search engines list
+-        AppState.shared.profile.searchEngines.updateYahooJPOrderIfNeeded()
+-        Preferences.Search.yahooJPPhaseOneCompleted.value = true
++        launchProfile.searchEngines.updateYahooJPOrderIfNeeded()
++        try? Preferences.Search.yahooJPPhaseOneCompleted.write(true, for: launchProfile.mobileProfile)
+       }
+-      if !Preferences.Search.yahooJPPhaseTwoCompleted.value {
+-        AppState.shared.profile.searchEngines.updateDSEToYahooJPIfNeeded()
+-        Preferences.Search.yahooJPPhaseTwoCompleted.value = true
++      if (try? Preferences.Search.yahooJPPhaseTwoCompleted.read(for: launchProfile.mobileProfile)) == false {
++        launchProfile.searchEngines.updateDSEToYahooJPIfNeeded()
++        try? Preferences.Search.yahooJPPhaseTwoCompleted.write(true, for: launchProfile.mobileProfile)
+       }
+     }
+ 
 diff --git a/ios/brave-ios/App/iOS/Delegates/AppState.swift b/ios/brave-ios/App/iOS/Delegates/AppState.swift
-index 8519515b..02895133 100644
+index 8519515b..558f6e2d 100644
 --- a/ios/brave-ios/App/iOS/Delegates/AppState.swift
 +++ b/ios/brave-ios/App/iOS/Delegates/AppState.swift
-@@ -135,7 +135,7 @@ public class AppState {
+@@ -34,8 +34,8 @@ public class AppState {
+   public let braveCore: BraveCoreMain
+   public let migration: Migration
+   public let localStateMigration: BraveLocalStateMigration
+-  public let profile: LegacyBrowserProfile
+-  public let newsFeedDataSource: FeedDataSource
++  public private(set) var profile: LegacyBrowserProfile
++  public private(set) var newsFeedDataSource: FeedDataSource
+   public let uptimeMonitor = UptimeMonitor()
+   public let defaultProfileLoader = DefaultProfileLoader()
+   public let downloadBackgroundTaskModel: DownloadBackgroundTaskScheduler?
+@@ -135,7 +135,12 @@ public class AppState {
      case terminating
    }
  
 -  /// Loads BraveCore's default profile at most once, even when requested concurrently by multiple scenes
++  func activateProfile(_ profile: LegacyBrowserProfile, feed: FeedDataSource) {
++    self.profile = profile
++    self.newsFeedDataSource = feed
++  }
++
 +  /// Loads the profile selected at launch at most once, even when requested concurrently by multiple scenes
    public final class DefaultProfileLoader {
      private var task: Task<BraveProfileController, Never>?
  
-@@ -148,7 +148,7 @@ public class AppState {
+@@ -148,7 +153,7 @@ public class AppState {
          return await task.value
        }
        let task = Task {
@@ -209,20 +267,25 @@ index 8519515b..02895133 100644
        self.task = task
        defer { self.task = nil }
 diff --git a/ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift b/ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift
-index 0dfa3bcb..3580ede8 100644
+index 0dfa3bcb..b888c840 100644
 --- a/ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift
 +++ b/ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift
-@@ -110,8 +110,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+@@ -110,9 +110,11 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
    static var shouldHandleUrpLookup = false
    static var shouldHandleInstallAttributionFetch = false
  
 -  // We currently only load a single (default) profile, so no need to create multiple states per
 -  // window/scene created.
-+  // All windows share the profile chosen at process launch.
-   private static var profileState: ProfileState?
+-  private static var profileState: ProfileState?
++  // All windows share one active profile; suspended windows retain their controllers.
++  fileprivate static var profileState: ProfileState?
++  @MainActor private static var profileCoordinator: ProfileSwitchCoordinator<LiveProfileBackend>?
++  fileprivate var sceneState: SceneState?
++  fileprivate var retainedProfileRoots: [String: UINavigationController] = [:]
  
    private var cancellables: Set<AnyCancellable> = []
-@@ -128,7 +127,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+ 
+@@ -128,7 +130,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
  
      let conditions = scene.activationConditions
      conditions.canActivateForTargetContentIdentifierPredicate = NSPredicate(value: true)
@@ -231,11 +294,329 @@ index 0dfa3bcb..3580ede8 100644
        let preferPredicate = NSPredicate(format: "self == %@", windowId)
        conditions.prefersToActivateForTargetContentIdentifierPredicate = preferPredicate
      }
+@@ -148,6 +150,7 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+       windowScene: windowScene,
+       connectionOptions: connectionOptions
+     )
++    self.sceneState = sceneState
+ 
+     Task { @MainActor in
+       let (profileController, profileState) = await loadDefaultProfile()
+@@ -179,6 +182,18 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+       container.edgesForExtendedLayout = []
+       window.rootViewController = container
+       window.backgroundColor = .black
++      retainedProfileRoots[Self.profileKey(BrowserProfileSession.current)] = container
++
++      if Self.profileCoordinator == nil {
++        let backend = LiveProfileBackend(
++          profile: BrowserProfileSession.current,
++          profileController: profileController,
++          profileState: profileState
++        )
++        Self.profileCoordinator = ProfileSwitchCoordinator(
++          activeProfile: BrowserProfileSession.current, backend: backend
++        )
++      }
+ 
+       performPostSceneConnectionTasks(
+         profileState: profileState,
+@@ -191,6 +206,8 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+   func sceneDidDisconnect(_ scene: UIScene) {
+     Logger.module.debug("[SCENE] - Scene Disconnected")
+     BrowserState.resetPrivateDataStoreIfNoPrivateTabs(excluding: scene)
++    retainedProfileRoots.removeAll()
++    sceneState = nil
+   }
+ 
+   func sceneDidBecomeActive(_ scene: UIScene) {
+@@ -299,6 +316,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+ 
+ extension SceneDelegate {
+ 
++  fileprivate static func profileKey(_ profile: MobileProfile) -> String {
++    profile.id?.uuidString ?? "Default"
++  }
++
++  @MainActor private static func switchProfile(to profile: MobileProfile) async throws {
++    guard let profileCoordinator else { throw LiveProfileBackend.Failure.notReady }
++    try await profileCoordinator.switchProfile(to: profile)
++  }
++
+   @MainActor private func loadDefaultProfile() async -> (BraveProfileController, ProfileState) {
+     let braveCore = AppState.shared.braveCore
+     let profileController = await AppState.shared.defaultProfileLoader.profileController(
+@@ -359,7 +385,8 @@ extension SceneDelegate {
+   private func prepareBrowserViewController(
+     profileController: BraveProfileController,
+     profileState: ProfileState,
+-    sceneState: SceneState
++    sceneState: SceneState,
++    useConnectionActivity: Bool = true
+   ) -> BrowserViewController {
+     let windowScene = sceneState.windowScene
+ 
+@@ -372,7 +399,7 @@ extension SceneDelegate {
+       rewards: profileState.rewards,
+       shieldStats: profileState.shieldStats,
+       newsFeedDataSource: AppState.shared.newsFeedDataSource,
+-      userActivity: sceneState.connectionOptions.userActivities.first,
++      userActivity: useConnectionActivity ? sceneState.connectionOptions.userActivities.first : nil,
+       downloadBackgroundTaskModel: AppState.shared.downloadBackgroundTaskModel
+     )
+ 
+@@ -388,6 +415,27 @@ extension SceneDelegate {
+     return browserViewController
+   }
+ 
++  @MainActor fileprivate func rootForProfile(
++    _ profile: MobileProfile, controller: BraveProfileController, state: ProfileState
++  ) throws -> UINavigationController {
++    let key = Self.profileKey(profile)
++    if let root = retainedProfileRoots[key] { return root }
++    guard let sceneState, sceneState.windowScene.session.scene != nil else {
++      throw LiveProfileBackend.Failure.notReady
++    }
++    let browser = prepareBrowserViewController(
++      profileController: controller, profileState: state, sceneState: sceneState,
++      useConnectionActivity: false
++    )
++    browser.windowProtection = windowProtection
++    let root = UINavigationController(rootViewController: browser)
++    root.isNavigationBarHidden = true
++    root.edgesForExtendedLayout = []
++    retainedProfileRoots[key] = root
++    setupThemeObservation(on: browser, windowScene: sceneState.windowScene)
++    return root
++  }
++
+   private func performPostSceneConnectionTasks(
+     profileState: ProfileState,
+     sceneState: SceneState,
+@@ -817,6 +865,7 @@ extension SceneDelegate {
+     let browserViewController = BrowserViewController(
+       windowId: windowId,
+       profile: profile,
++      profileSwitchAction: { target in try await SceneDelegate.switchProfile(to: target) },
+       attributionManager: attributionManager,
+       braveCore: braveCore,
+       profileController: profileController,
+@@ -962,6 +1011,210 @@ extension SceneDelegate: UIViewControllerRestoration {
+   }
+ }
+ 
++/// Keeps each profile's Chromium controller, data stores and live windows together.
++@MainActor
++private final class LiveProfileBackend: ProfileSwitchBackend {
++  enum Failure: Error { case notReady, profileUnavailable, scenesChanged, activationFailed }
++
++  final class Runtime {
++    let profile: MobileProfile
++    let controller: BraveProfileController
++    let data: DataController
++    let memory: DataController
++    let legacy: LegacyBrowserProfile
++    let feed: FeedDataSource
++    var state: ProfileState?
++
++    init(
++      profile: MobileProfile, controller: BraveProfileController, data: DataController,
++      memory: DataController, legacy: LegacyBrowserProfile, feed: FeedDataSource,
++      state: ProfileState? = nil
++    ) {
++      self.profile = profile
++      self.controller = controller
++      self.data = data
++      self.memory = memory
++      self.legacy = legacy
++      self.feed = feed
++      self.state = state
++    }
++  }
++
++  struct WindowSnapshot {
++    let scene: UIWindowScene
++    let delegate: SceneDelegate
++    let window: UIWindow
++    let root: UINavigationController
++    let activity: NSUserActivity?
++    let userInfo: [String: Any]?
++    let wasInteractive: Bool
++  }
++
++  struct Checkpoint {
++    let runtime: Runtime
++    let windows: [WindowSnapshot]
++  }
++
++  private var active: Runtime
++  private var runtimes: [String: Runtime]
++  private var checkpointInProgress: Checkpoint?
++
++  init(profile: MobileProfile, profileController: BraveProfileController, profileState: ProfileState) {
++    let runtime = Runtime(
++      profile: profile, controller: profileController, data: DataController.shared,
++      memory: DataController.sharedInMemory, legacy: AppState.shared.profile,
++      feed: AppState.shared.newsFeedDataSource, state: profileState
++    )
++    active = runtime
++    runtimes = [SceneDelegate.profileKey(profile): runtime]
++  }
++
++  func prepare(_ profile: MobileProfile) async throws -> Runtime {
++    guard try BrowserProfileSession.read().profiles.contains(where: { $0.id == profile.id }) else {
++      throw Failure.profileUnavailable
++    }
++    let key = SceneDelegate.profileKey(profile)
++    if let runtime = runtimes[key] { return runtime }
++    guard let controller = await AppState.shared.braveCore.prepareMobileProfile(identifier: profile.id)
++    else { throw Failure.profileUnavailable }
++    let data = DataController(profile: profile)
++    try await data.prepareForProfileSwitch()
++    let memory = InMemoryDataController(profile: profile)
++    let legacy = LegacyBrowserProfile(mobileProfile: profile)
++    await legacy.searchEngines.loadSearchEngines()
++    if (try? Preferences.Search.defaultEngineName.read(for: profile)) == nil {
++      legacy.searchEngines.searchEngineSetup()
++    }
++    let runtime = Runtime(
++      profile: profile, controller: controller, data: data, memory: memory,
++      legacy: legacy, feed: FeedDataSource()
++    )
++    runtimes[key] = runtime
++    return runtime
++  }
++
++  func checkpoint(_ profile: MobileProfile) async throws -> Checkpoint {
++    guard active.profile.id == profile.id else { throw Failure.notReady }
++    guard !UIApplication.shared.connectedScenes.contains(where: {
++      $0.delegate is CarplayTemplateApplicationSceneDelegate
++    }) else { throw Failure.notReady }
++    let scenes = browserScenes()
++    guard !scenes.isEmpty else { throw Failure.notReady }
++    let windows = try scenes.map { scene -> WindowSnapshot in
++      guard let delegate = scene.delegate as? SceneDelegate,
++        let window = delegate.window,
++        let root = window.rootViewController as? UINavigationController,
++        root.viewControllers.contains(where: { $0 is BrowserViewController })
++      else { throw Failure.notReady }
++      return WindowSnapshot(
++        scene: scene, delegate: delegate, window: window, root: root,
++        activity: scene.userActivity, userInfo: scene.session.userInfo,
++        wasInteractive: window.isUserInteractionEnabled
++      )
++    }
++    let snapshot = Checkpoint(runtime: active, windows: windows)
++    checkpointInProgress = snapshot
++    return snapshot
++  }
++
++  func suspend(_ profile: MobileProfile) async throws {
++    guard let snapshot = checkpointInProgress, snapshot.runtime.profile.id == profile.id else {
++      throw Failure.notReady
++    }
++    try checkScenes(snapshot)
++    for window in snapshot.windows { window.window.isUserInteractionEnabled = false }
++    for window in snapshot.windows {
++      guard let browser = window.root.viewControllers.first(where: { $0 is BrowserViewController })
++        as? BrowserViewController else { throw Failure.notReady }
++      await browser.prepareForProfileSwitch()
++    }
++    await snapshot.runtime.memory.flushPendingWrites()
++    try checkScenes(snapshot)
++  }
++
++  func activate(_ profile: MobileProfile, prepared runtime: Runtime) async throws {
++    guard let snapshot = checkpointInProgress, runtime.profile.id == profile.id else {
++      throw Failure.notReady
++    }
++    try checkScenes(snapshot)
++    try activateStores(runtime)
++    let state: ProfileState
++    if let existing = runtime.state {
++      state = existing
++    } else {
++      state = ProfileState(profileController: runtime.controller)
++      runtime.state = state
++    }
++    SceneDelegate.profileState = state
++    let roots = try snapshot.windows.map { window in
++      try window.delegate.rootForProfile(profile, controller: runtime.controller, state: state)
++    }
++    for (window, root) in zip(snapshot.windows, roots) {
++      guard let browser = root.viewControllers.first(where: { $0 is BrowserViewController })
++        as? BrowserViewController else { throw Failure.notReady }
++      window.root.dismiss(animated: false)
++      BrowserState.setWindowId(for: window.scene.session, windowId: browser.windowId.uuidString)
++      window.scene.userActivity = BrowserState.userActivity(for: browser.windowId.uuidString)
++      window.window.rootViewController = root
++      window.window.isUserInteractionEnabled = window.wasInteractive
++      PlaylistCoordinator.shared.browserController = browser
++    }
++    active = runtime
++  }
++
++  func persistSelection(_ profile: MobileProfile) throws {
++    var catalog = try BrowserProfileSession.read()
++    try catalog.select(profile.id)
++    try BrowserProfileSession.save(catalog)
++    checkpointInProgress = nil
++  }
++
++  func rollback(to profile: MobileProfile, checkpoint: Checkpoint) async throws {
++    guard checkpoint.runtime.profile.id == profile.id else { throw Failure.notReady }
++    try activateStores(checkpoint.runtime)
++    SceneDelegate.profileState = checkpoint.runtime.state
++    for window in checkpoint.windows {
++      guard window.scene.session.scene != nil else { continue }
++      window.scene.session.userInfo = window.userInfo
++      window.scene.userActivity = window.activity
++      window.window.rootViewController = window.root
++      window.window.isUserInteractionEnabled = window.wasInteractive
++      if let browser = window.root.viewControllers.first(where: { $0 is BrowserViewController })
++        as? BrowserViewController
++      {
++        PlaylistCoordinator.shared.browserController = browser
++      }
++    }
++    active = checkpoint.runtime
++    checkpointInProgress = nil
++  }
++
++  private func activateStores(_ runtime: Runtime) throws {
++    guard AppState.shared.braveCore.activatePreparedMobileProfile(identifier: runtime.profile.id)
++    else { throw Failure.activationFailed }
++    DataController.shared = runtime.data
++    DataController.sharedInMemory = runtime.memory
++    AppState.shared.activateProfile(runtime.legacy, feed: runtime.feed)
++    BrowserProfileSession.setCurrent(runtime.profile)
++    try Preferences.activateProfile(runtime.profile)
++  }
++
++  private func browserScenes() -> [UIWindowScene] {
++    UIApplication.shared.connectedScenes.compactMap { scene in
++      guard let scene = scene as? UIWindowScene, scene.delegate is SceneDelegate else { return nil }
++      return scene
++    }
++  }
++
++  private func checkScenes(_ snapshot: Checkpoint) throws {
++    let current = Set(browserScenes().map(ObjectIdentifier.init))
++    let expected = Set(snapshot.windows.map { ObjectIdentifier($0.scene) })
++    guard current == expected, snapshot.windows.allSatisfy({ $0.scene.session.scene != nil }) else {
++      throw Failure.scenesChanged
++    }
++  }
++}
++
+ extension UIWindowScene {
+   /// A single scene should only have ONE browserViewController
+   /// However, it is possible that someone can create multiple,
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Menu.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Menu.swift
-index 3caf084b..40204a9d 100644
+index 3caf084b..99537954 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Menu.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Menu.swift
-@@ -35,14 +35,15 @@ extension BrowserViewController {
+@@ -35,18 +35,20 @@ extension BrowserViewController {
          keyringStore = KeyringStore(
            keyringService: keyringService,
            walletService: walletService,
@@ -253,6 +634,11 @@ index 3caf084b..40204a9d 100644
      }
  
      let vc = SettingsViewController(
+       profile: self.profile,
++      profileSwitchAction: self.profileSwitchAction,
+       tabManager: self.tabManager,
+       feedDataSource: self.feedDataSource,
+       rewards: self.rewards,
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift
 index 547fbc72..87def4f7 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift
@@ -355,10 +741,18 @@ index 71b2f62d..f0a08623 100644
        Logger.module.error("Failed to load wallet. One or more services were unavailable")
        return nil
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-index 6f2db76d..6eb1e837 100644
+index 6f2db76d..984e2c89 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-@@ -296,7 +296,7 @@ public class BrowserViewController: UIViewController {
+@@ -180,6 +180,7 @@ public class BrowserViewController: UIViewController {
+ 
+   public let windowId: UUID
+   let profile: LegacyBrowserProfile
++  let profileSwitchAction: ProfileSwitchAction
+   let attributionManager: AttributionManager
+   let braveCore: BraveCoreMain
+   let profileController: BraveProfileController
+@@ -296,7 +297,7 @@ public class BrowserViewController: UIViewController {
    /// edits that also write the keyrings pref.
    private var isWalletCreated: Bool = false {
      didSet {
@@ -367,15 +761,24 @@ index 6f2db76d..6eb1e837 100644
      }
    }
  
-@@ -307,6 +307,7 @@ public class BrowserViewController: UIViewController {
+@@ -307,6 +308,8 @@ public class BrowserViewController: UIViewController {
    public init(
      windowId: UUID,
      profile: LegacyBrowserProfile,
++    profileSwitchAction: @escaping ProfileSwitchAction,
 +    sessionDataController: DataController = .shared,
      attributionManager: AttributionManager,
      braveCore: BraveCoreMain,
      profileController: BraveProfileController,
-@@ -348,6 +349,8 @@ public class BrowserViewController: UIViewController {
+@@ -319,6 +322,7 @@ public class BrowserViewController: UIViewController {
+   ) {
+     self.windowId = windowId
+     self.profile = profile
++    self.profileSwitchAction = profileSwitchAction
+     self.attributionManager = attributionManager
+     self.braveCore = braveCore
+     self.profileController = profileController
+@@ -348,6 +352,8 @@ public class BrowserViewController: UIViewController {
        rewards: rewards,
        braveCore: profileController,
        profile: profileController.profile,
@@ -384,7 +787,7 @@ index 6f2db76d..6eb1e837 100644
        privateBrowsingManager: privateBrowsingManager,
        tabCreationFactory: TabStateFactory.create
      )
-@@ -413,7 +416,9 @@ public class BrowserViewController: UIViewController {
+@@ -413,7 +419,9 @@ public class BrowserViewController: UIViewController {
          } else {
            // Update the preference based on the underlying Chromium prefs
            // Remove this when the pref is deleted: https://github.com/brave/brave-browser/issues/47487
@@ -395,7 +798,20 @@ index 6f2db76d..6eb1e837 100644
          }
        }
      }
-@@ -494,7 +499,9 @@ public class BrowserViewController: UIViewController {
+@@ -448,6 +456,12 @@ public class BrowserViewController: UIViewController {
+     }
+   }
+ 
++  /// Save regular tabs before suspending this window. Live private tabs remain in memory.
++  @MainActor public func prepareForProfileSwitch() async {
++    tabManager.saveAllTabs()
++    await tabManager.sessionDataController.flushPendingWrites()
++  }
++
+   required init?(coder aDecoder: NSCoder) {
+     fatalError("init(coder:) has not been implemented")
+   }
+@@ -494,7 +508,9 @@ public class BrowserViewController: UIViewController {
    fileprivate func didInit() {
      updateApplicationShortcuts()
      tabManager.addDelegate(self)
@@ -406,7 +822,7 @@ index 6f2db76d..6eb1e837 100644
      downloadQueue.delegate = self
  
      // Observe some user preferences
-@@ -1558,7 +1565,8 @@ public class BrowserViewController: UIViewController {
+@@ -1558,7 +1574,8 @@ public class BrowserViewController: UIViewController {
    private func checkCrashRestorationOrSetupTabs() {
      if crashedLastSession {
        // Make sure there's at least one real tab open
@@ -416,7 +832,7 @@ index 6f2db76d..6eb1e837 100644
        if !canRestoreTabs {
          tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          presentCrashReporterCalloutIfNeeded()
-@@ -1606,7 +1614,7 @@ public class BrowserViewController: UIViewController {
+@@ -1606,7 +1623,7 @@ public class BrowserViewController: UIViewController {
          self.presentCrashReporterCalloutIfNeeded()
        },
        noCallback: { _ in
@@ -425,7 +841,7 @@ index 6f2db76d..6eb1e837 100644
          self.tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          self.presentCrashReporterCalloutIfNeeded()
        }
-@@ -2238,7 +2246,9 @@ public class BrowserViewController: UIViewController {
+@@ -2238,7 +2255,9 @@ public class BrowserViewController: UIViewController {
            // external apps to navigate to privileged schemes such as chrome://
            self.submitSearchText(text)
            if !self.privateBrowsingManager.isPrivateBrowsing {
@@ -436,7 +852,7 @@ index 6f2db76d..6eb1e837 100644
            }
          } else {
            self.focusURLBar()
-@@ -2555,7 +2565,10 @@ extension BrowserViewController {
+@@ -2555,7 +2574,10 @@ extension BrowserViewController {
      }
  
      if !url.isBookmarklet && !privateBrowsingManager.isPrivateBrowsing {
@@ -448,7 +864,7 @@ index 6f2db76d..6eb1e837 100644
      }
    }
  
-@@ -2564,7 +2577,9 @@ extension BrowserViewController {
+@@ -2564,7 +2586,9 @@ extension BrowserViewController {
      submitSearchText(text)
  
      if !privateBrowsingManager.isPrivateBrowsing {
@@ -459,7 +875,7 @@ index 6f2db76d..6eb1e837 100644
      }
    }
  }
-@@ -2695,7 +2710,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2695,7 +2719,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
        profile = profile.offTheRecordProfile
      }
      if let cryptoStore = self.walletStore?.cryptoStore
@@ -468,7 +884,7 @@ index 6f2db76d..6eb1e837 100644
      {
        cryptoStore.rejectAllPendingWebpageRequests()
      }
-@@ -2741,7 +2756,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2741,7 +2765,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
      }
      guard
        let cryptoStore = self.walletStore?.cryptoStore
@@ -2190,19 +2606,46 @@ index e807732b..329389fe 100644
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
          completionHandler: { records in
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/SettingsViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/SettingsViewController.swift
-index d531496e..8d9a36e1 100644
+index d531496e..787875f2 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Settings/SettingsViewController.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/SettingsViewController.swift
-@@ -316,6 +316,16 @@ class SettingsViewController: TableViewController {
+@@ -63,6 +63,7 @@ class SettingsViewController: TableViewController {
+   weak var settingsDelegate: SettingsDelegate?
+ 
+   private let profile: LegacyBrowserProfile
++  private let profileSwitchAction: ProfileSwitchAction
+   private let tabManager: TabManager
+   private let rewards: BraveRewards?
+   private let feedDataSource: FeedDataSource
+@@ -89,6 +90,7 @@ class SettingsViewController: TableViewController {
+ 
+   init(
+     profile: LegacyBrowserProfile,
++    profileSwitchAction: @escaping ProfileSwitchAction,
+     tabManager: TabManager,
+     feedDataSource: FeedDataSource,
+     rewards: BraveRewards? = nil,
+@@ -101,6 +103,7 @@ class SettingsViewController: TableViewController {
+     cryptoStore: CryptoStore? = nil
+   ) {
+     self.profile = profile
++    self.profileSwitchAction = profileSwitchAction
+     self.tabManager = tabManager
+     self.feedDataSource = feedDataSource
+     self.rewards = rewards
+@@ -316,6 +319,19 @@ class SettingsViewController: TableViewController {
  
      rows.append(
        contentsOf: [
 +        Row(
 +          text: MobileProfilesView.title,
 +          selection: { [weak self] in
-+            let controller = UIHostingController(rootView: MobileProfilesView())
++            guard let self else { return }
++            let controller = UIHostingController(
++              rootView: MobileProfilesView(switchProfile: self.profileSwitchAction)
++            )
 +            controller.title = MobileProfilesView.title
-+            self?.navigationController?.pushViewController(controller, animated: true)
++            self.navigationController?.pushViewController(controller, animated: true)
 +          },
 +          image: UIImage(braveSystemNamed: "leo.user.picture"),
 +          cellClass: MultilineButtonCell.self

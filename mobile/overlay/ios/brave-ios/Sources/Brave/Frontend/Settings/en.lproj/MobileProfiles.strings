@@ -5,7 +5,7 @@
 "rename" = "Rename";
 "delete" = "Delete profile";
 "actions" = "Options for";
-"explanation" = "Select a profile for the next launch. Each profile has its own tabs, bookmarks, history and site data. Downloads and system services are shared. Profiles do not lock access.";
+"explanation" = "Select a profile to switch immediately. Each profile has its own tabs, bookmarks, history and site data. Downloads and system services are shared. Profiles do not lock access.";
 "restart" = "Close Brave completely in the app switcher and reopen it to use the selected profile in all windows.";
 "undo" = "Keep the active profile";
 "name" = "Profile name";
