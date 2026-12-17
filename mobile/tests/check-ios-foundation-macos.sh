@@ -279,7 +279,7 @@ end = domain.index("\n  public class func getOrCreate(", start)
 wallet_start = domain.index("  public class func setWalletPermissions(")
 wallet_end = domain.index("\n  public func walletPermissions(for coin:", wallet_start)
 internal_start = domain.index("  private static func walletPermissionKey(")
-internal_end = domain.index("\n  @MainActor public class func allDomainsWithExplicitShieldSettings(", internal_start)
+internal_end = domain.index("\n  @MainActor public class func allDomainsWithEx", internal_start)
 (scratch / "DomainFixture.swift").write_text(
     "import CoreData\nimport Foundation\n"
     + "public enum BraveWallet { public enum CoinType: Int { case eth, sol, ada, fil, btc, zec, dot } }\n"
