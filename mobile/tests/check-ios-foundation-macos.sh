@@ -147,6 +147,26 @@ ios_sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0 -sdk "$ios_sdk" \
   -I "$scratch/ProfileLoaderBridge" "$here/ProfileLoaderBridgeCheck.swift"
 
+# Type-check the production scene-switch backend against the real iOS UIKit API.
+python3 - "$core" "$here" "$scratch" <<'PY'
+from pathlib import Path
+import sys
+
+core, here, scratch = map(Path, sys.argv[1:])
+source = (core / "ios/brave-ios/App/iOS/Delegates/SceneDelegate.swift").read_text()
+start = source.index("@MainActor\nprivate final class LiveProfileBackend:")
+end = source.index("\nextension UIWindowScene {", start)
+(scratch / "LiveProfileBackend.swift").write_text("import Foundation\nimport UIKit\n" + source[start:end])
+support = (here / "LiveProfileBackendSupport.swift").read_text()
+support = support[:support.index("@MainActor class UIViewController")]
+support += (here / "IOSLiveProfileBackendSupport.swift").read_text()
+(scratch / "IOSLiveProfileBackendSupport.swift").write_text(support)
+PY
+xcrun swiftc -typecheck -swift-version 5 -target arm64-apple-ios17.0 -sdk "$ios_sdk" \
+  "$scratch/IOSLiveProfileBackendSupport.swift" \
+  "$here/../overlay/ios/brave-ios/Sources/Shared/ProfileSwitchCoordinator.swift" \
+  "$scratch/LiveProfileBackend.swift"
+
 # Exercise per-profile WebKit configurations and in-memory private stores.
 cat > "$scratch/BraveCoreSupport.swift" <<'SWIFT'
 public struct FeatureFlag {

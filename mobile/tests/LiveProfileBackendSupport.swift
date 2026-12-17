@@ -82,9 +82,13 @@ enum TestError: Error { case failed }
 
 @MainActor enum Preferences {
   static var activeID: UUID?
+  static var failID: UUID?
   struct StringOption { func read(for profile: MobileProfile) throws -> String? { nil } }
   enum Search { static let defaultEngineName = StringOption() }
-  static func activateProfile(_ profile: MobileProfile) throws { activeID = profile.id }
+  static func activateProfile(_ profile: MobileProfile) throws {
+    if let failID, profile.id == failID { throw TestError.failed }
+    activeID = profile.id
+  }
 }
 
 @MainActor struct ProfileState {
