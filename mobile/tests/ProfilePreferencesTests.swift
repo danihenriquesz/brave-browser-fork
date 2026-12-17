@@ -31,6 +31,7 @@ struct ProfilePreferencesTests {
     let theme = Preferences.Option<String>(key: key, default: "default")
     let optional = Preferences.Option<String?>(key: key + "-optional", default: nil)
     let mode = Preferences.Option<ProfileMode>(key: key + "-mode", default: .normal)
+    let transition = Preferences.Option<String>(key: key + "-transition", default: "unset")
     let lock = Preferences.Option<Bool>(
       key: key + "-lock", default: false, container: Preferences.applicationContainer
     )
@@ -47,6 +48,8 @@ struct ProfilePreferencesTests {
     lock.observe(from: applicationObserver)
 
     BrowserProfileSession.setCurrent(work)
+    try transition.write("prepared for work", for: work)
+    precondition(transition.value == "unset")
     var checkedReentry = false
     let observer = BindingObserver {
       let current = Preferences.defaultContainer
@@ -75,6 +78,7 @@ struct ProfilePreferencesTests {
     precondition(theme.value == "default")
     precondition(optional.value == nil)
     precondition(mode.value == .normal)
+    precondition(transition.value == "prepared for work")
     precondition(lock.value)
     precondition(Preferences.defaultContainer.object(forKey: key) == nil)
     try lock.write(false, for: personal)

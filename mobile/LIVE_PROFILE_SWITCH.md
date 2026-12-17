@@ -23,6 +23,7 @@ Remaining work:
   Keep each profile's private WebKit store alive while its tabs are suspended.
 - Audit work that survives a switch. Several Core Data models and callbacks
   still consult `DataController.shared` or global `Preferences` when they run.
+  Bind the in-memory Core Data store to each profile as well.
   Preference observer filtering and profile-bound tab stores do not by
   themselves prevent a delayed callback from writing to the wrong profile.
   Other script helpers and background services may still read global values.

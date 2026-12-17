@@ -58,6 +58,7 @@ jobs:
             --include=ios/brave-ios/Sources/Brave/Frontend/Browser/Search/QuickSearch/QuickSearchOrder.swift \
             --include=ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift \
             --include=ios/brave-ios/Sources/Data/models/DataController.swift \
+            --include=ios/brave-ios/Sources/Data/models/InMemoryDataController.swift \
             --include=ios/brave-ios/Sources/Data/models/CRUDProtocols.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTab.swift \
             --include=ios/brave-ios/Sources/Data/models/SessionTabGroup.swift \

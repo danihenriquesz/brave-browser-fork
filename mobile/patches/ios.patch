@@ -2395,6 +2395,20 @@ index db9acee8..cb5d66de 100644
 +    return DataController.sharedInMemory.makeBackgroundContext()
    }
  }
+diff --git a/ios/brave-ios/Sources/Data/models/InMemoryDataController.swift b/ios/brave-ios/Sources/Data/models/InMemoryDataController.swift
+index c7d0819e..cd86cff3 100644
+--- a/ios/brave-ios/Sources/Data/models/InMemoryDataController.swift
++++ b/ios/brave-ios/Sources/Data/models/InMemoryDataController.swift
+@@ -22,4 +22,9 @@ public class InMemoryDataController: DataController {
+     // because we have to check for migration code first, see #3425
+     initializeOnce()
+   }
++
++  public override init(profile: MobileProfile) {
++    super.init(profile: profile)
++    initializeOnce()
++  }
+ }
 diff --git a/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift b/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift
 index 15ec4753..b97d2985 100644
 --- a/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift

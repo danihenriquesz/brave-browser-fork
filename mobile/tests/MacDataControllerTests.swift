@@ -4,6 +4,7 @@
 
 import CoreData
 import Foundation
+import Shared
 
 @objc(ProfileTestRecord)
 final class ProfileTestRecord: NSManagedObject, CRUD {
@@ -134,8 +135,11 @@ struct MacDataControllerTests {
       precondition(!recordB.isDeleted && recordB.value == "B", "A batch deletion affected another profile")
     }
 
-    let sessionA = InMemoryDataController()
-    let sessionB = InMemoryDataController()
+    var profiles = MobileProfiles(personal: "Personal")
+    let profileAID = try! profiles.add("First")
+    let profileBID = try! profiles.add("Second")
+    let sessionA = InMemoryDataController(profile: profileAID)
+    let sessionB = InMemoryDataController(profile: profileBID)
     let windowID = UUID()
     let tabID = UUID()
     for (controller, title) in [(sessionA, "A"), (sessionB, "B")] {
