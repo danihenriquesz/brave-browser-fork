@@ -223,7 +223,7 @@ source, count = re.subn(
     r"\s*\w+\.setOption\(completeProtection, forKey: NSPersistentStoreFileProtectionKey\)\n",
     "\n", source,
 )
-if count != 2:
+if count != 3:
     raise SystemExit("Could not adapt iOS file protection for the in-memory macOS test")
 (scratch / "DataController.swift").write_text(source)
 (scratch / "InMemoryDataController.swift").write_text(

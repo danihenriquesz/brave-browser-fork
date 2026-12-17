@@ -30,10 +30,10 @@ func makeProfileTestModel() -> NSManagedObjectModel {
 private final class SQLiteTestController: DataController {
   private let url: URL
 
-  init(url: URL) {
+  init(url: URL, prepareImmediately: Bool = true) {
     self.url = url
     super.init()
-    initializeOnce()
+    if prepareImmediately { initializeOnce() }
   }
 
   override func addPersistentStore(for container: NSPersistentContainer, store: URL) {
@@ -114,6 +114,29 @@ struct MacDataControllerTests {
     let viewB = DataController.swiftUIContext
     let recordB = viewB.performAndWait {
       try! viewB.fetch(NSFetchRequest<ProfileTestRecord>(entityName: "ProfileTestRecord")).first!
+    }
+
+    let prepared = SQLiteTestController(
+      url: directory.appendingPathComponent("prepared.sqlite"), prepareImmediately: false
+    )
+    async let firstPreparation: Void = prepared.prepareForProfileSwitch()
+    async let secondPreparation: Void = prepared.prepareForProfileSwitch()
+    try! await firstPreparation
+    try! await secondPreparation
+    precondition(DataController.shared === profileB)
+    precondition(prepared.boundViewContext.persistentStoreCoordinator?.persistentStores.count == 1)
+
+    let blocker = directory.appendingPathComponent("not-a-directory")
+    try! Data().write(to: blocker)
+    let failed = SQLiteTestController(
+      url: blocker.appendingPathComponent("unavailable.sqlite"), prepareImmediately: false
+    )
+    do {
+      try await failed.prepareForProfileSwitch()
+      preconditionFailure("An inaccessible profile store was accepted")
+    } catch {
+      precondition(DataController.shared === profileB, "Failed preparation changed the active profile")
+      precondition(recordB.value == "B", "Failed preparation damaged the active profile")
     }
 
     DataController.shared = profileA

@@ -2703,7 +2703,7 @@ index 91c6f13c..553145f3 100644
              fromRemoteContextSave: changes,
              into: contextsToUpdate
 diff --git a/ios/brave-ios/Sources/Data/models/DataController.swift b/ios/brave-ios/Sources/Data/models/DataController.swift
-index db9acee8..cb5d66de 100644
+index db9acee8..9413c17c 100644
 --- a/ios/brave-ios/Sources/Data/models/DataController.swift
 +++ b/ios/brave-ios/Sources/Data/models/DataController.swift
 @@ -20,8 +20,10 @@ public enum WriteContext {
@@ -2718,10 +2718,12 @@ index db9acee8..cb5d66de 100644
  
    /// This code is checked when the persistent store is loaded.
    /// For all codes except this one we crash the app because of database failure.
-@@ -52,6 +54,14 @@ public class DataController {
+@@ -51,6 +53,15 @@ public class DataController {
+   }()
  
    private var initializationCompleted = false
- 
++  private var profilePreparationTask: Task<Void, Error>?
++
 +  init() {
 +    databaseName = BrowserProfileSession.current.databaseName
 +  }
@@ -2729,14 +2731,43 @@ index db9acee8..cb5d66de 100644
 +  public init(profile: MobileProfile) {
 +    databaseName = profile.databaseName
 +  }
-+
+ 
    /// Initialization logic will run only once, then do nothing on subsequent calls to this method.
    public func initializeOnce() {
-     if initializationCompleted { return }
-@@ -60,6 +70,13 @@ public class DataController {
+@@ -60,6 +71,43 @@ public class DataController {
      initializationCompleted = true
    }
  
++  /// Loads a target profile without terminating the current session on a store error.
++  @MainActor public func prepareForProfileSwitch() async throws {
++    guard !initializationCompleted else { return }
++    if let task = profilePreparationTask {
++      try await task.value
++      return
++    }
++    let task = Task { @MainActor in
++      self.addPersistentStore(for: self.container, store: self.supportStoreURL)
++      try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
++        self.container.loadPersistentStores { store, error in
++          if let error {
++            continuation.resume(throwing: error)
++            return
++          }
++          if store.type != NSInMemoryStoreType {
++            let completeProtection = FileProtectionType.completeUntilFirstUserAuthentication as NSObject
++            store.setOption(completeProtection, forKey: NSPersistentStoreFileProtectionKey)
++          }
++          continuation.resume()
++        }
++      }
++      self.container.viewContext.automaticallyMergesChangesFromParent = true
++      self.initializationCompleted = true
++    }
++    profilePreparationTask = task
++    defer { profilePreparationTask = nil }
++    try await task.value
++  }
++
 +  /// Waits for queued work after callers have stopped submitting new writes.
 +  public func flushPendingWrites() async {
 +    await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -2747,7 +2778,7 @@ index db9acee8..cb5d66de 100644
    // MARK: - Public interface
  
    public static var shared: DataController = DataController()
-@@ -86,7 +103,7 @@ public class DataController {
+@@ -86,7 +134,7 @@ public class DataController {
        fatalError()
      }
  
@@ -2756,7 +2787,7 @@ index db9acee8..cb5d66de 100644
    }
  
    // MARK: - Data framework interface
-@@ -96,11 +113,6 @@ public class DataController {
+@@ -96,11 +144,6 @@ public class DataController {
      save: Bool = true,
      task: @escaping (NSManagedObjectContext) -> Void
    ) {
@@ -2768,7 +2799,7 @@ index db9acee8..cb5d66de 100644
      switch context {
      case .existing(let existingContext):
        // If existing context is provided, we only call the code closure.
-@@ -109,30 +121,33 @@ public class DataController {
+@@ -109,30 +152,33 @@ public class DataController {
        task(existingContext)
      case .new(let inMemory):
        // Though keeping same queue does not make a difference but kept them diff for independent processing.
@@ -2825,7 +2856,7 @@ index db9acee8..cb5d66de 100644
      }
    }
  
-@@ -147,6 +162,10 @@ public class DataController {
+@@ -147,6 +193,10 @@ public class DataController {
      return DataController.shared.container.viewContext
    }
  
@@ -2836,7 +2867,7 @@ index db9acee8..cb5d66de 100644
    // Context object also allows us access to all persistent container data if needed.
    static var viewContext: NSManagedObjectContext {
      return DataController.shared.container.viewContext
-@@ -188,8 +207,9 @@ public class DataController {
+@@ -188,8 +238,9 @@ public class DataController {
      container.viewContext.automaticallyMergesChangesFromParent = true
    }
  
@@ -2848,7 +2879,7 @@ index db9acee8..cb5d66de 100644
      // In theory, the merge policy should not matter
      // since all operations happen on a synchronized operation queue.
      // But in case of any bugs it's better to have one, so the app won't crash for users.
-@@ -197,9 +217,16 @@ public class DataController {
+@@ -197,9 +248,16 @@ public class DataController {
      return backgroundContext
    }
  
