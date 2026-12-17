@@ -186,6 +186,21 @@ struct MacDataControllerTests {
     await sessionA.flushPendingWrites()
     precondition(RecentlyClosed.all(controller: sessionA).isEmpty)
     precondition(RecentlyClosed.all(controller: sessionB).first?.title == "B")
+
+    for (controller, host) in [(sessionA, "first.example"), (sessionB, "second.example")] {
+      controller.perform { context in
+        let domain = NSEntityDescription.insertNewObject(forEntityName: "Domain", into: context) as! Domain
+        domain.url = host
+      }
+      await controller.flushPendingWrites()
+    }
+    DataController.shared = sessionB
+    let firstDomains = Domain.frc(controller: sessionA)
+    let secondDomains = Domain.frc(controller: sessionB)
+    try! firstDomains.performFetch()
+    try! secondDomains.performFetch()
+    precondition(firstDomains.fetchedObjects?.compactMap(\.url) == ["first.example"])
+    precondition(secondDomains.fetchedObjects?.compactMap(\.url) == ["second.example"])
     print("Tab sessions and groups remain attached to their originating profiles")
     print("Queued profile data operations stay bound to the original store")
   }

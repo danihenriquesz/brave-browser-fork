@@ -231,6 +231,16 @@ if count != 2:
 )
 for filename in ["SessionTab.swift", "SessionTabGroup.swift", "SessionWindow.swift"]:
     (scratch / filename).write_text((models / filename).read_text().replace("import UIKit\n", ""))
+domain = (models / "Domain.swift").read_text()
+start = domain.index("  public class func frc(")
+end = domain.index("\n  public class func getOrCreate(", start)
+(scratch / "DomainFixture.swift").write_text(
+    "import CoreData\npublic final class Domain: NSManagedObject {\n"
+    + "  @NSManaged var url: String?\n"
+    + "  static func entity(_ context: NSManagedObjectContext) -> NSEntityDescription {\n"
+    + "    NSEntityDescription.entity(forEntityName: \"Domain\", in: context)!\n  }\n"
+    + domain[start:end] + "\n}\n"
+)
 PY
 
 xcrun momc "$core/ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel" \
@@ -240,6 +250,7 @@ swiftc -parse-as-library -module-name Data -I "$scratch" -L "$scratch" -lShared 
   "$scratch/DataController.swift" "$scratch/InMemoryDataController.swift" \
   "$core/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift" \
   "$scratch/SessionTab.swift" "$scratch/SessionTabGroup.swift" "$scratch/SessionWindow.swift" \
+  "$scratch/DomainFixture.swift" \
   "$core/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift" \
   "$scratch/ImageSupport.swift" \
   "$scratch/LoggingSupport.swift" "$here/MacDataControllerTests.swift" \
