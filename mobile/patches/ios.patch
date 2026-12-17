@@ -254,7 +254,7 @@ index 3caf084b..40204a9d 100644
  
      let vc = SettingsViewController(
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift
-index 547fbc72..3f26e6c9 100644
+index 547fbc72..87def4f7 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabDelegate.swift
 @@ -178,6 +178,7 @@ extension BrowserViewController: TabDelegate {
@@ -265,6 +265,18 @@ index 547fbc72..3f26e6c9 100644
          policyDecider: self,
          tabDelegate: self,
          downloadDelegate: self
+@@ -472,7 +473,10 @@ extension BrowserViewController {
+     )
+ 
+     if !privateBrowsingManager.isPrivateBrowsing {
+-      RecentSearch.addItem(type: .text, text: selectedText, websiteUrl: url.absoluteString)
++      RecentSearch.addItem(
++        type: .text, text: selectedText, websiteUrl: url.absoluteString,
++        controller: tabManager.sessionDataController
++      )
+     }
+   }
+   fileprivate func addTab(url: URL, inPrivateMode: Bool, currentTab: some TabState) {
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabManagerDelegate.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabManagerDelegate.swift
 index 711a2e93..86e47730 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+TabManagerDelegate.swift
@@ -277,6 +289,21 @@ index 711a2e93..86e47730 100644
          syncAPI: profileController.syncAPI,
          sendTabAPI: profileController.sendTabAPI,
          historyAPI: profileController.historyAPI,
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+ToolbarDelegate.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+ToolbarDelegate.swift
+index 6a92bc02..fa86799e 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+ToolbarDelegate.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+ToolbarDelegate.swift
+@@ -251,7 +251,9 @@ extension BrowserViewController: TopToolbarDelegate, SearchContainerViewControll
+         submitSearchText(text, isBraveSearchPromotion: isBraveSearchPromotion)
+ 
+         if !privateBrowsingManager.isPrivateBrowsing {
+-          RecentSearch.addItem(type: .text, text: text, websiteUrl: nil)
++          RecentSearch.addItem(
++            type: .text, text: text, websiteUrl: nil, controller: self.tabManager.sessionDataController
++          )
+         }
+       }
+     }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift
 index 71b2f62d..f0a08623 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BVC+Wallet.swift
@@ -328,7 +355,7 @@ index 71b2f62d..f0a08623 100644
        Logger.module.error("Failed to load wallet. One or more services were unavailable")
        return nil
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
-index 6f2db76d..bb51ea39 100644
+index 6f2db76d..6eb1e837 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/BrowserViewController/BrowserViewController.swift
 @@ -296,7 +296,7 @@ public class BrowserViewController: UIViewController {
@@ -398,7 +425,41 @@ index 6f2db76d..bb51ea39 100644
          self.tabManager.addTabAndSelect(isPrivate: self.privateBrowsingManager.isPrivateBrowsing)
          self.presentCrashReporterCalloutIfNeeded()
        }
-@@ -2695,7 +2703,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2238,7 +2246,9 @@ public class BrowserViewController: UIViewController {
+           // external apps to navigate to privileged schemes such as chrome://
+           self.submitSearchText(text)
+           if !self.privateBrowsingManager.isPrivateBrowsing {
+-            RecentSearch.addItem(type: .text, text: text, websiteUrl: nil)
++            RecentSearch.addItem(
++              type: .text, text: text, websiteUrl: nil, controller: self.tabManager.sessionDataController
++            )
+           }
+         } else {
+           self.focusURLBar()
+@@ -2555,7 +2565,10 @@ extension BrowserViewController {
+     }
+ 
+     if !url.isBookmarklet && !privateBrowsingManager.isPrivateBrowsing {
+-      RecentSearch.addItem(type: .qrCode, text: nil, websiteUrl: url.absoluteString)
++      RecentSearch.addItem(
++        type: .qrCode, text: nil, websiteUrl: url.absoluteString,
++        controller: tabManager.sessionDataController
++      )
+     }
+   }
+ 
+@@ -2564,7 +2577,9 @@ extension BrowserViewController {
+     submitSearchText(text)
+ 
+     if !privateBrowsingManager.isPrivateBrowsing {
+-      RecentSearch.addItem(type: .qrCode, text: text, websiteUrl: nil)
++      RecentSearch.addItem(
++        type: .qrCode, text: text, websiteUrl: nil, controller: tabManager.sessionDataController
++      )
+     }
+   }
+ }
+@@ -2695,7 +2710,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
        profile = profile.offTheRecordProfile
      }
      if let cryptoStore = self.walletStore?.cryptoStore
@@ -407,7 +468,7 @@ index 6f2db76d..bb51ea39 100644
      {
        cryptoStore.rejectAllPendingWebpageRequests()
      }
-@@ -2741,7 +2749,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
+@@ -2741,7 +2756,7 @@ extension BrowserViewController: WalletTabHelperDelegate {
      }
      guard
        let cryptoStore = self.walletStore?.cryptoStore
@@ -613,6 +674,28 @@ index 80f72b86..ab634337 100644
      }
    }
  }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchContainerViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchContainerViewController.swift
+index e10a44ea..ab0e72c1 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchContainerViewController.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchContainerViewController.swift
+@@ -68,7 +68,8 @@ class SearchContainerViewController: UIViewController {
+         isPlaylistAvailable: isPlaylistAvailable,
+         searchEngines: searchEngines
+       ),
+-      browserColors: privateBrowsingManager.browserColors
++      browserColors: privateBrowsingManager.browserColors,
++      profileDataController: tabManager.sessionDataController
+     )
+     searchController.searchDelegate = searchDelegate
+     self.searchController = searchController
+@@ -83,6 +84,7 @@ class SearchContainerViewController: UIViewController {
+ 
+     self.topSitesController = TopSitesViewController(
+       privateBrowsingManager: privateBrowsingManager,
++      profileDataController: tabManager.sessionDataController,
+       defaultSearchEngine: searchEngines.defaultEngine(
+         forType: privateBrowsingManager.isPrivateBrowsing ? .privateMode : .standard
+       ),
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
 index 1d6284a1..83d2925c 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchEngines.swift
@@ -863,6 +946,66 @@ index 1d6284a1..83d2925c 100644
 +    )
    }
  }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchViewController.swift
+index dec81f66..ab3f4d5d 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchViewController.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/Search/SearchViewController.swift
+@@ -129,6 +129,7 @@ class SearchCompositionalLayout: UICollectionViewCompositionalLayout {
+ // MARK: - SearchViewController
+ 
+ public class SearchViewController: UIViewController, LoaderListener {
++  private let profileDataController: DataController
+ 
+   // MARK: ReuseIdentifier
+ 
+@@ -289,7 +290,12 @@ public class SearchViewController: UIViewController, LoaderListener {
+ 
+   // MARK: Lifecycle
+ 
+-  init(with dataSource: SearchSuggestionDataSource, browserColors: some BrowserColors) {
++  init(
++    with dataSource: SearchSuggestionDataSource,
++    browserColors: some BrowserColors,
++    profileDataController: DataController
++  ) {
++    self.profileDataController = profileDataController
+     self.dataSource = dataSource
+     self.browserColors = browserColors
+     self.playlistFRC = dataSource.isPlaylistAvailable ? PlaylistItem.frc() : nil
+@@ -563,7 +569,9 @@ public class SearchViewController: UIViewController, LoaderListener {
+ 
+   private func submitSeachTemplateQuery(isBraveSearchPromotion: Bool) {
+     if !dataSource.isPrivate {
+-      RecentSearch.addItem(type: .text, text: dataSource.searchQuery, websiteUrl: nil)
++      RecentSearch.addItem(
++        type: .text, text: dataSource.searchQuery, websiteUrl: nil, controller: profileDataController
++      )
+     }
+     searchDelegate?.searchViewController(
+       self,
+@@ -751,7 +759,9 @@ public class SearchViewController: UIViewController, LoaderListener {
+ 
+   private func submitQuickSearch(url: URL, query: String, p3aOption: P3AQuickSearchOption) {
+     if !dataSource.isPrivate {
+-      RecentSearch.addItem(type: .website, text: query, websiteUrl: url.absoluteString)
++      RecentSearch.addItem(
++        type: .website, text: query, websiteUrl: url.absoluteString, controller: profileDataController
++      )
+     }
+     searchDelegate?.searchViewController(self, didSelectURL: url)
+     recordQuickSearchActionP3A(option: p3aOption)
+@@ -1032,7 +1042,10 @@ extension SearchViewController: UICollectionViewDelegate, UICollectionViewDataSo
+ 
+         if let url = url {
+           if !dataSource.isPrivate {
+-            RecentSearch.addItem(type: .website, text: suggestion, websiteUrl: url.absoluteString)
++            RecentSearch.addItem(
++              type: .website, text: suggestion, websiteUrl: url.absoluteString,
++              controller: profileDataController
++            )
+           }
+           searchDelegate?.searchViewController(self, didSelectURL: url)
+         }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 index 74619850..48ece2db 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
@@ -1590,6 +1733,98 @@ index 74619850..48ece2db 100644
    @MainActor fileprivate func deleteDataRecords(forDomain domain: String) async {
      await deleteDataRecords(forDomains: Set([domain]))
    }
+diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TopSites/TopSitesViewController.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TopSites/TopSitesViewController.swift
+index 3b6b978b..6bb73b78 100644
+--- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TopSites/TopSitesViewController.swift
++++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TopSites/TopSitesViewController.swift
+@@ -114,9 +114,8 @@ class TopSitesViewController: UIViewController {
+   var recentSearchAction: (RecentSearch?, Bool) -> Void
+ 
+   // Fetched Result
+-  private let recentSearchesFRC = RecentSearch.frc().then {
+-    $0.fetchRequest.fetchLimit = 5
+-  }
++  private let profileDataController: DataController
++  private let recentSearchesFRC: NSFetchedResultsController<RecentSearch>
+ 
+   private var preferenceBeingObserved = false
+   /// Guards against the fetched results controller delegate reentering while a snapshot is being
+@@ -132,7 +131,7 @@ class TopSitesViewController: UIViewController {
+ 
+     if !privateBrowsingManager.isPrivateBrowsing
+       && Preferences.Search.shouldShowRecentSearches.value,
+-      RecentSearch.totalCount() > 0
++      RecentSearch.totalCount(controller: self.profileDataController) > 0
+     {
+       sections.append(.recentSearches)
+     } else if !privateBrowsingManager.isPrivateBrowsing
+@@ -158,11 +157,16 @@ class TopSitesViewController: UIViewController {
+ 
+   init(
+     privateBrowsingManager: PrivateBrowsingManager,
++    profileDataController: DataController,
+     defaultSearchEngine: OpenSearchEngine?,
+     tileSource: TopSitesTileSource,
+     topSiteAction: @escaping (TopSiteAction) -> Void,
+     recentSearchAction: @escaping (RecentSearch?, Bool) -> Void
+   ) {
++    self.profileDataController = profileDataController
++    self.recentSearchesFRC = RecentSearch.frc(controller: profileDataController).then {
++      $0.fetchRequest.fetchLimit = 5
++    }
+     self.topSiteAction = topSiteAction
+     self.recentSearchAction = recentSearchAction
+     self.privateBrowsingManager = privateBrowsingManager
+@@ -332,7 +336,7 @@ class TopSitesViewController: UIViewController {
+     supplementaryItems.append(headerItem)
+ 
+     if let fetchedObjects = recentSearchesFRC.fetchedObjects {
+-      let totalCount = RecentSearch.totalCount()
++      let totalCount = RecentSearch.totalCount(controller: self.profileDataController)
+       if fetchedObjects.count < totalCount {
+         let footerItemSize = NSCollectionLayoutSize(
+           widthDimension: .fractionalWidth(1),
+@@ -508,8 +512,8 @@ extension TopSitesViewController {
+       UIAlertAction(
+         title: Strings.recentSearchClearAlertButton,
+         style: .default,
+-        handler: { _ in
+-          RecentSearch.removeAll()
++        handler: { [profileDataController] _ in
++          RecentSearch.removeAll(controller: profileDataController)
+         }
+       )
+     )
+@@ -611,7 +615,7 @@ extension TopSitesViewController: NSFetchedResultsControllerDelegate {
+         var items = [TopSitesDataWrapper]()
+ 
+         ids.forEach {
+-          if RecentSearch.get(with: $0) != nil {
++          if RecentSearch.get(with: $0, controller: self.profileDataController) != nil {
+             items.append(.recentSearch($0))
+           }
+         }
+@@ -652,7 +656,9 @@ extension TopSitesViewController: NSFetchedResultsControllerDelegate {
+ 
+       return cell
+     case .recentSearch(let objectID):
+-      guard let recentSearch = RecentSearch.get(with: objectID) else { return nil }
++      guard let recentSearch = RecentSearch.get(with: objectID, controller: profileDataController) else {
++        return nil
++      }
+ 
+       let cell = collectionView.dequeueReusableCell(for: indexPath) as TopSitesRecentSearchCell
+ 
+@@ -787,7 +793,8 @@ extension TopSitesViewController: NSFetchedResultsControllerDelegate {
+           )
+ 
+           header.setButtonVisibility(
+-            showClearButtonVisible: section != .recentSearchesOptIn && RecentSearch.totalCount() > 0
++            showClearButtonVisible: section != .recentSearchesOptIn
++              && RecentSearch.totalCount(controller: profileDataController) > 0
+           )
+ 
+           return header
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
 index a44ad9ae..74815787 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/UserScriptManager.swift
@@ -2663,10 +2898,98 @@ index c7d0819e..cd86cff3 100644
 +  }
  }
 diff --git a/ios/brave-ios/Sources/Data/models/RecentSearches.swift b/ios/brave-ios/Sources/Data/models/RecentSearches.swift
-index 61e98bbe..c407b0aa 100644
+index 61e98bbe..970f5912 100644
 --- a/ios/brave-ios/Sources/Data/models/RecentSearches.swift
 +++ b/ios/brave-ios/Sources/Data/models/RecentSearches.swift
-@@ -109,8 +109,8 @@ final public class RecentSearch: NSManagedObject, CRUD {
+@@ -21,8 +21,8 @@ final public class RecentSearch: NSManagedObject, CRUD {
+   @NSManaged public var websiteUrl: String?
+   @NSManaged public var dateAdded: Date?
+ 
+-  public class func frc() -> NSFetchedResultsController<RecentSearch> {
+-    let context = DataController.viewContext
++  public class func frc(controller: DataController = .shared) -> NSFetchedResultsController<RecentSearch> {
++    let context = controller.boundViewContext
+     let fetchRequest = NSFetchRequest<RecentSearch>()
+     fetchRequest.entity = RecentSearch.entity(context)
+     fetchRequest.fetchBatchSize = 5
+@@ -54,7 +54,9 @@ final public class RecentSearch: NSManagedObject, CRUD {
+     }
+   }
+ 
+-  public static func addItem(type: RecentSearchType, text: String?, websiteUrl: String?) {
++  public static func addItem(
++    type: RecentSearchType, text: String?, websiteUrl: String?, controller: DataController = .shared
++  ) {
+     let isNullOrEmpty = { (string: String?) in
+       return (string ?? "").trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty
+     }
+@@ -66,10 +68,10 @@ final public class RecentSearch: NSManagedObject, CRUD {
+       return
+     }
+ 
+-    if let recentSearch = getItem(text: text, websiteUrl: websiteUrl) {
++    if let recentSearch = getItem(text: text, websiteUrl: websiteUrl, controller: controller) {
+       recentSearch.update(dateAdded: Date())
+     } else {
+-      DataController.perform(context: .new(inMemory: false), save: true) { context in
++      controller.perform { context in
+         let item = RecentSearch(context: context)
+         item.searchType = type.rawValue
+         item.text = text
+@@ -79,38 +81,49 @@ final public class RecentSearch: NSManagedObject, CRUD {
+     }
+   }
+ 
+-  public static func getItem(text: String?, websiteUrl: String?) -> RecentSearch? {
++  public static func getItem(
++    text: String?, websiteUrl: String?, controller: DataController = .shared
++  ) -> RecentSearch? {
+     // A search engine search has both set
+     // Because it is a query text against a search engine url
+     if let text = text, let websiteUrl = websiteUrl {
+       return RecentSearch.first(
+-        where: NSPredicate(format: "text == %@ AND websiteUrl == %@", text, websiteUrl)
++        where: NSPredicate(format: "text == %@ AND websiteUrl == %@", text, websiteUrl),
++        context: controller.boundViewContext
+       )
+     } else if let text = text {
+       // Just text
+-      return RecentSearch.first(where: NSPredicate(format: "text == %@", text))
++      return RecentSearch.first(
++        where: NSPredicate(format: "text == %@", text), context: controller.boundViewContext
++      )
+     } else if let websiteUrl = websiteUrl {
+       // Just a website
+-      return RecentSearch.first(where: NSPredicate(format: "websiteUrl == %@", websiteUrl))
++      return RecentSearch.first(
++        where: NSPredicate(format: "websiteUrl == %@", websiteUrl), context: controller.boundViewContext
++      )
+     }
+     return nil
+   }
+ 
+-  public class func get(with objectID: NSManagedObjectID) -> RecentSearch? {
+-    DataController.viewContext.object(with: objectID) as? RecentSearch
++  public class func get(
++    with objectID: NSManagedObjectID, controller: DataController = .shared
++  ) -> RecentSearch? {
++    controller.boundViewContext.object(with: objectID) as? RecentSearch
+   }
+ 
+-  public static func removeItem(query: String) {
+-    RecentSearch.deleteAll(
+-      predicate: NSPredicate(format: "text == %@ OR websiteUrl == %@", query, query),
+-      context: .new(inMemory: false),
+-      includesPropertyValues: false
+-    )
++  public static func removeItem(query: String, controller: DataController = .shared) {
++    controller.perform { context in
++      RecentSearch.deleteAll(
++        predicate: NSPredicate(format: "text == %@ OR websiteUrl == %@", query, query),
++        context: .existing(context),
++        includesPropertyValues: false
++      )
++    }
    }
  
    /// Removes the `RecentSearch` objects whose url belongs to one of the `baseDomains` provided.
@@ -2677,7 +3000,7 @@ index 61e98bbe..c407b0aa 100644
        // Filter down CoreData db as much as we can
        let predicates = baseDomains.map { baseDomain in
          NSPredicate(format: "websiteUrl CONTAINS[c] %@", baseDomain)
-@@ -139,8 +139,10 @@ final public class RecentSearch: NSManagedObject, CRUD {
+@@ -139,15 +152,17 @@ final public class RecentSearch: NSManagedObject, CRUD {
      }
    }
  
@@ -2689,7 +3012,16 @@ index 61e98bbe..c407b0aa 100644
 +    }
    }
  
-   public static func totalCount() -> Int {
+-  public static func totalCount() -> Int {
++  public static func totalCount(controller: DataController = .shared) -> Int {
+     let request = getFetchRequest()
+ 
+     do {
+-      return try DataController.viewContext.count(for: request)
++      return try controller.boundViewContext.count(for: request)
+     } catch {
+       Logger.module.error("Count error: \(error.localizedDescription)")
+     }
 diff --git a/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift b/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift
 index 15ec4753..b97d2985 100644
 --- a/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift
