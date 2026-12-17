@@ -201,6 +201,29 @@ struct MacDataControllerTests {
     try! secondDomains.performFetch()
     precondition(firstDomains.fetchedObjects?.compactMap(\.url) == ["first.example"])
     precondition(secondDomains.fetchedObjects?.compactMap(\.url) == ["second.example"])
+
+    for controller in [sessionA, sessionB] {
+      controller.perform { context in
+        let item = RecentSearch(context: context)
+        item.websiteUrl = "https://example.com/search"
+      }
+      await controller.flushPendingWrites()
+    }
+    DataController.shared = sessionB
+    RecentSearch.remove(baseDomains: ["example.com"], controller: sessionA)
+    await sessionA.flushPendingWrites()
+    let request = NSFetchRequest<RecentSearch>(entityName: "RecentSearch")
+    precondition(try! sessionA.boundViewContext.count(for: request) == 0)
+    precondition(try! sessionB.boundViewContext.count(for: request) == 1)
+    sessionA.perform { context in
+      let item = RecentSearch(context: context)
+      item.websiteUrl = "https://another.example/search"
+    }
+    await sessionA.flushPendingWrites()
+    RecentSearch.removeAll(controller: sessionA)
+    await sessionA.flushPendingWrites()
+    precondition(try! sessionA.boundViewContext.count(for: request) == 0)
+    precondition(try! sessionB.boundViewContext.count(for: request) == 1)
     print("Tab sessions and groups remain attached to their originating profiles")
     print("Queued profile data operations stay bound to the original store")
   }

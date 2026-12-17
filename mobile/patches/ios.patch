@@ -864,13 +864,14 @@ index 1d6284a1..83d2925c 100644
    }
  }
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-index 74619850..1777c5b9 100644
+index 74619850..137617cb 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Browser/TabManager.swift
-@@ -98,8 +98,11 @@ class TabManager: NSObject {
+@@ -98,8 +98,12 @@ class TabManager: NSObject {
    var tempTabs: [any TabState]?
    private weak var rewards: BraveRewards?
    private let profile: any Profile
++  private let mobileProfile: MobileProfile
 +  let sessionDataController: DataController
 +  private let webKitState: ProfileWebKitState
 +  private let profileWebsiteDataStore: WKWebsiteDataStore
@@ -880,7 +881,7 @@ index 74619850..1777c5b9 100644
    private let syncedTabsQueue = DispatchQueue(label: "synced-tabs-queue")
    private var syncTabsTask: DispatchWorkItem?
    private var metricsHeartbeat: Timer?
-@@ -127,6 +130,8 @@ class TabManager: NSObject {
+@@ -127,6 +131,8 @@ class TabManager: NSObject {
      rewards: BraveRewards?,
      braveCore: BraveProfileController?,
      profile: any Profile,
@@ -889,10 +890,11 @@ index 74619850..1777c5b9 100644
      privateBrowsingManager: PrivateBrowsingManager,
      tabCreationFactory: @escaping (TabStateFactory.CreateTabParams) -> any TabState
    ) {
-@@ -135,6 +140,11 @@ class TabManager: NSObject {
+@@ -135,6 +141,12 @@ class TabManager: NSObject {
      self.windowId = windowId
      self.rewards = rewards
      self.profile = profile
++    self.mobileProfile = mobileProfile
 +    self.sessionDataController = sessionDataController
 +    self.domainFrc = Domain.frc(controller: sessionDataController)
 +    let webKitState = ProfileWebKitState.shared(for: mobileProfile)
@@ -901,7 +903,28 @@ index 74619850..1777c5b9 100644
      self.tabGeneratorAPI = braveCore?.tabGeneratorAPI
      self.historyAPI = braveCore?.historyAPI
      self.privateBrowsingManager = privateBrowsingManager
-@@ -273,17 +283,21 @@ class TabManager: NSObject {
+@@ -166,6 +178,20 @@ class TabManager: NSObject {
+     syncTabsTask?.cancel()
+   }
+ 
++  // Inactive managers can still receive WebKit callbacks. Read privacy decisions
++  // from their own profile rather than the profile currently visible on screen.
++  private var privateBrowsingOnly: Bool {
++    (try? Preferences.Privacy.privateBrowsingOnly.read(for: mobileProfile)) ?? true
++  }
++
++  private var persistPrivateTabs: Bool {
++    (try? Preferences.Privacy.persistentPrivateBrowsing.read(for: mobileProfile)) ?? false
++  }
++
++  private var shredHistoryItems: Bool {
++    (try? Preferences.Shields.shredHistoryItems.read(for: mobileProfile)) ?? false
++  }
++
+   var count: Int {
+     assert(Thread.isMainThread)
+ 
+@@ -273,17 +299,21 @@ class TabManager: NSObject {
    @MainActor private static func openBaseDomainsInAllWindows(
      isPrivate: Bool,
      excluding excludedTab: (any TabState)? = nil,
@@ -925,7 +948,7 @@ index 74619850..1777c5b9 100644
      return Set((openURLs + dormantURLs).compactMap { $0.urlToShred?.baseDomain })
    }
  
-@@ -313,25 +327,14 @@ class TabManager: NSObject {
+@@ -313,25 +343,14 @@ class TabManager: NSObject {
      }
    }
  
@@ -955,7 +978,7 @@ index 74619850..1777c5b9 100644
      }
      for tab in allTabs {
        if tab.isWebViewCreated {
-@@ -347,7 +350,8 @@ class TabManager: NSObject {
+@@ -347,7 +366,8 @@ class TabManager: NSObject {
          tabId: $0.id,
          interactionState: $0.sessionData ?? Data(),
          title: $0.title ?? "",
@@ -965,7 +988,18 @@ index 74619850..1777c5b9 100644
        )
      })
  
-@@ -403,7 +407,7 @@ class TabManager: NSObject {
+@@ -375,8 +395,8 @@ class TabManager: NSObject {
+ 
+     // Make sure to wipe the private tabs if the user has the pref turned on
+     if tab?.isPrivate == false
+-      && (Preferences.Privacy.privateBrowsingOnly.value
+-        || !Preferences.Privacy.persistentPrivateBrowsing.value)
++      && (privateBrowsingOnly
++        || !persistPrivateTabs)
+     {
+       removeAllPrivateTabs()
+     }
+@@ -403,7 +423,7 @@ class TabManager: NSObject {
      }
  
      if let tabId = tab?.id {
@@ -974,7 +1008,7 @@ index 74619850..1777c5b9 100644
      }
  
      UIImpactFeedbackGenerator(style: .light).vibrate()
-@@ -427,7 +431,7 @@ class TabManager: NSObject {
+@@ -427,7 +447,7 @@ class TabManager: NSObject {
      }
  
      if let tabID = tab?.id {
@@ -983,7 +1017,18 @@ index 74619850..1777c5b9 100644
      }
  
      guard let newSelectedTab = tab, let previousTab = previous,
-@@ -553,10 +557,7 @@ class TabManager: NSObject {
+@@ -460,8 +480,8 @@ class TabManager: NSObject {
+   // we only want to remove all private tabs when leaving PBM and not when entering.
+   func willSwitchTabMode(leavingPBM: Bool) {
+     if leavingPBM {
+-      if Preferences.Privacy.privateBrowsingOnly.value
+-        || !Preferences.Privacy.persistentPrivateBrowsing.value
++      if privateBrowsingOnly
++        || !persistPrivateTabs
+       {
+         removeAllPrivateTabs()
+       }
+@@ -553,10 +573,7 @@ class TabManager: NSObject {
      assert(Thread.isMainThread)
  
      let tabId = id ?? UUID()
@@ -995,7 +1040,16 @@ index 74619850..1777c5b9 100644
      let tab = tabCreationFactory(
        .init(
          id: tabId,
-@@ -661,7 +662,7 @@ class TabManager: NSObject {
+@@ -654,14 +671,14 @@ class TabManager: NSObject {
+   }
+ 
+   private func saveTabOrder() {
+-    if Preferences.Privacy.privateBrowsingOnly.value
++    if privateBrowsingOnly
+       || (privateBrowsingManager.isPrivateBrowsing
+-        && !Preferences.Privacy.persistentPrivateBrowsing.value)
++        && !persistPrivateTabs)
+     {
        return
      }
      let allTabIds = allTabs.compactMap { $0.id }
@@ -1004,7 +1058,18 @@ index 74619850..1777c5b9 100644
    }
  
    @MainActor func configureTab(
-@@ -694,7 +695,8 @@ class TabManager: NSObject {
+@@ -677,8 +694,8 @@ class TabManager: NSObject {
+     let isPrivate = tab.isPrivate
+     let isPersistentTab =
+       !isPrivate
+-      || (isPrivate && !Preferences.Privacy.privateBrowsingOnly.value
+-        && Preferences.Privacy.persistentPrivateBrowsing.value)
++      || (isPrivate && !privateBrowsingOnly
++        && persistPrivateTabs)
+ 
+     // WebKit can sometimes return a URL that isn't valid at all!
+     // Do not allow configuring a tab with a Bookmarklet or Javascript URL
+@@ -694,7 +711,8 @@ class TabManager: NSObject {
          tabId: tab.id,
          title: Strings.newTab,
          tabURL: request?.url ?? TabManager.ntpInteralURL,
@@ -1014,7 +1079,26 @@ index 74619850..1777c5b9 100644
        )
      }
  
-@@ -762,7 +764,8 @@ class TabManager: NSObject {
+@@ -746,15 +764,15 @@ class TabManager: NSObject {
+   }
+ 
+   func saveAllTabs(synchronously: Bool = false) {
+-    if Preferences.Privacy.privateBrowsingOnly.value
++    if privateBrowsingOnly
+       || (privateBrowsingManager.isPrivateBrowsing
+-        && !Preferences.Privacy.persistentPrivateBrowsing.value)
++        && !persistPrivateTabs)
+     {
+       return
+     }
+ 
+     let tabs =
+-      Preferences.Privacy.persistentPrivateBrowsing.value ? allTabs : tabs(isPrivate: false)
++      persistPrivateTabs ? allTabs : tabs(isPrivate: false)
+     SessionTab.updateAll(
+       synchronously: synchronously,
+       tabs: tabs.compactMap({
+@@ -762,13 +780,14 @@ class TabManager: NSObject {
            return ($0.id, sessionData, $0.title ?? "", $0.visibleURL ?? TabManager.ntpInteralURL)
          }
          return nil
@@ -1024,7 +1108,15 @@ index 74619850..1777c5b9 100644
      )
    }
  
-@@ -776,7 +779,8 @@ class TabManager: NSObject {
+   func saveTab(_ tab: some TabState, saveOrder: Bool = false) {
+-    if Preferences.Privacy.privateBrowsingOnly.value
+-      || (tab.isPrivate && !Preferences.Privacy.persistentPrivateBrowsing.value)
++    if privateBrowsingOnly
++      || (tab.isPrivate && !persistPrivateTabs)
+     {
+       return
+     }
+@@ -776,7 +795,8 @@ class TabManager: NSObject {
        tabId: tab.id,
        interactionState: tab.sessionData ?? Data(),
        title: tab.title ?? "",
@@ -1034,7 +1126,7 @@ index 74619850..1777c5b9 100644
      )
      if saveOrder {
        saveTabOrder()
-@@ -796,7 +800,9 @@ class TabManager: NSObject {
+@@ -796,7 +816,9 @@ class TabManager: NSObject {
      Task { @MainActor in
        // Private tabs use a non-persistent data store, so only regular tabs can keep a website's
        // persistent data alive across launches.
@@ -1045,7 +1137,7 @@ index 74619850..1777c5b9 100644
        let isSiteClosed: (URL) -> Bool = { url in
          guard let baseDomain = url.urlToShred?.baseDomain else { return false }
          return !openBaseDomains.contains(baseDomain)
-@@ -832,7 +838,7 @@ class TabManager: NSObject {
+@@ -832,7 +854,7 @@ class TabManager: NSObject {
        }
  
        // iterate over WKWebsiteDataStore data records
@@ -1054,7 +1146,16 @@ index 74619850..1777c5b9 100644
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypesIncludingPrivate()
        )
        for record in dataRecords {
-@@ -861,7 +867,7 @@ class TabManager: NSObject {
+@@ -842,7 +864,7 @@ class TabManager: NSObject {
+           urlsToShred.insert(url)
+         }
+       }
+-      if Preferences.Shields.shredHistoryItems.value {
++      if shredHistoryItems {
+         // if user enabled shred and/or shred history but does not have data
+         // in WKWebsiteDataStore, we still need to shred it.
+         if let historyNodes = await historyAPI?.search(
+@@ -861,7 +883,7 @@ class TabManager: NSObject {
            }
          }
          // Similar to history above for Recently Closed tabs
@@ -1063,7 +1164,7 @@ index 74619850..1777c5b9 100644
            if let url = URL(string: tab.url), shouldShred(url, considerAllShieldsOption: false) {
              urlsToShred.insert(url)
            }
-@@ -906,7 +912,8 @@ class TabManager: NSObject {
+@@ -906,7 +928,8 @@ class TabManager: NSObject {
        // Ensure that no other tabs are open for this domain
        let openBaseDomains = Self.openBaseDomainsInAllWindows(
          isPrivate: tab.isPrivate,
@@ -1073,7 +1174,7 @@ index 74619850..1777c5b9 100644
        )
        guard !openBaseDomains.contains(baseDomain) else { return }
        // If the app terminates before this delayed task runs, it is recovered on startup at the
-@@ -927,7 +934,9 @@ class TabManager: NSObject {
+@@ -927,7 +950,9 @@ class TabManager: NSObject {
        let tabManager = tabManagersInConnectedWindows.first
      else { return }
      for isPrivate in [false, true] {
@@ -1084,7 +1185,7 @@ index 74619850..1777c5b9 100644
        guard !urls.isEmpty else { continue }
        tabManager.forgetDataForClosedTabs(
          urls: urls,
-@@ -944,7 +953,8 @@ class TabManager: NSObject {
+@@ -944,7 +969,8 @@ class TabManager: NSObject {
    ) {
      let openBaseDomains = Self.openBaseDomainsInAllWindows(
        isPrivate: isPrivate,
@@ -1094,7 +1195,7 @@ index 74619850..1777c5b9 100644
      )
      var checkedBaseDomains: Set<String> = []
      let urlsToShred = urls.compactMap(\.urlToShred).filter { url in
-@@ -980,14 +990,15 @@ class TabManager: NSObject {
+@@ -980,14 +1006,15 @@ class TabManager: NSObject {
        let configuration = BraveWebViewConfiguration(profile: profile)
        return configuration.websiteDataStore
      } else {
@@ -1114,7 +1215,7 @@ index 74619850..1777c5b9 100644
    }
  
    /// Closes the tabs whose URL matches `shouldClose` in this window.
-@@ -1038,7 +1049,10 @@ class TabManager: NSObject {
+@@ -1038,7 +1065,10 @@ class TabManager: NSObject {
      }
      let dormantWindowIds = Self.dormantWindowIds
      if !dormantWindowIds.isEmpty {
@@ -1126,7 +1227,7 @@ index 74619850..1777c5b9 100644
      }
    }
  
-@@ -1141,7 +1155,7 @@ class TabManager: NSObject {
+@@ -1141,7 +1171,7 @@ class TabManager: NSObject {
      let baseDomains = Set(urls.compactMap { $0.baseDomain })
      guard !baseDomains.isEmpty else { return }
  
@@ -1135,16 +1236,29 @@ index 74619850..1777c5b9 100644
      // Delete 1P data records
      await dataStore.deleteDataRecords(
        forDomains: baseDomains
-@@ -1180,7 +1194,7 @@ class TabManager: NSObject {
+@@ -1159,7 +1189,7 @@ class TabManager: NSObject {
      }
  
-     if Preferences.Shields.shredHistoryItems.value {
+     // Delete the history for forgotten websites
+-    if let historyAPI = self.historyAPI, Preferences.Shields.shredHistoryItems.value {
++    if let historyAPI = self.historyAPI, shredHistoryItems {
+       // if we're only forgetting 1 site, we can query history by it's domain
+       let query = urls.count == 1 ? urls.first?.baseDomain : nil
+ 
+@@ -1179,9 +1209,9 @@ class TabManager: NSObject {
+       historyAPI.removeHistory(for: nodes)
+     }
+ 
+-    if Preferences.Shields.shredHistoryItems.value {
 -      RecentlyClosed.remove(baseDomains: baseDomains)
+-      RecentSearch.remove(baseDomains: baseDomains)
++    if shredHistoryItems {
 +      RecentlyClosed.remove(baseDomains: baseDomains, controller: sessionDataController)
-       RecentSearch.remove(baseDomains: baseDomains)
++      RecentSearch.remove(baseDomains: baseDomains, controller: sessionDataController)
      }
  
-@@ -1210,15 +1224,17 @@ class TabManager: NSObject {
+     for url in urls {
+@@ -1210,15 +1240,17 @@ class TabManager: NSObject {
      if tab.isPrivate {
        // Only when ALL tabs are dead, we clean up.
        // This is because other tabs share the same data-store.
@@ -1165,7 +1279,7 @@ index 74619850..1777c5b9 100644
          }
        }
      }
-@@ -1240,10 +1256,10 @@ class TabManager: NSObject {
+@@ -1240,10 +1272,10 @@ class TabManager: NSObject {
      let wasInTabGroup = groupIDsByTabID[tab.id] != nil
      removeFromTabGroup(tab)
  
@@ -1178,7 +1292,7 @@ index 74619850..1777c5b9 100644
      }
  
      currentTabs = tabs(isPrivate: tab.isPrivate)
-@@ -1304,29 +1320,24 @@ class TabManager: NSObject {
+@@ -1304,29 +1336,24 @@ class TabManager: NSObject {
    @MainActor static func resetPrivateDataStoreIfNoPrivateTabs(
      excluding excludedTabManager: TabManager? = nil
    ) {
@@ -1214,7 +1328,7 @@ index 74619850..1777c5b9 100644
      // reset the selectedTabIndex if we are on a private tab because we will be removing it.
      if selectedTab?.isPrivate == true {
        _selectedIndex = -1
-@@ -1339,7 +1350,9 @@ class TabManager: NSObject {
+@@ -1339,7 +1366,9 @@ class TabManager: NSObject {
        }
      }
  
@@ -1225,7 +1339,7 @@ index 74619850..1777c5b9 100644
  
      allTabs = tabs(isPrivate: false)
    }
-@@ -1498,7 +1511,9 @@ class TabManager: NSObject {
+@@ -1498,26 +1527,30 @@ class TabManager: NSObject {
      if isRestoring { return }
  
      guard let screenshot = tab.screenshot else { return }
@@ -1236,7 +1350,18 @@ index 74619850..1777c5b9 100644
    }
  
    @MainActor fileprivate var restoreTabsInternal: (any TabState)? {
-@@ -1511,13 +1526,13 @@ class TabManager: NSObject {
+     var savedTabs = [SessionTab]()
+ 
+-    if let autocloseTime = Preferences.Debug.autocloseTabsMinutesOverride.value?.minutes
+-      ?? Preferences.AutoCloseTabsOption(
+-        rawValue: Preferences.General.autocloseTabs.value
+-      )?.timeInterval
++    let autocloseOverride = try? Preferences.Debug.autocloseTabsMinutesOverride.read(
++      for: mobileProfile
++    )
++    let autocloseSetting = try? Preferences.General.autocloseTabs.read(for: mobileProfile)
++    if let autocloseTime = autocloseOverride?.minutes
++      ?? autocloseSetting.flatMap({ Preferences.AutoCloseTabsOption(rawValue: $0)?.timeInterval })
      {
        // To avoid db problems, we first retrieve fresh tabs(on main thread context)
        // then delete old tabs(background thread context)
@@ -1253,7 +1378,7 @@ index 74619850..1777c5b9 100644
      }
  
      savedTabs = savedTabs.filter({ $0.sessionWindow?.windowId == windowId })
-@@ -1556,7 +1571,7 @@ class TabManager: NSObject {
+@@ -1556,7 +1589,7 @@ class TabManager: NSObject {
            shouldShredDomain(tabURL, savedTab.isPrivate)
          {
            // Delete SessionTab to prevent restore next launch
@@ -1262,7 +1387,7 @@ index 74619850..1777c5b9 100644
            // Don't restore this tab, it will be Shred after setup
            continue
          }
-@@ -1616,7 +1631,7 @@ class TabManager: NSObject {
+@@ -1616,7 +1649,7 @@ class TabManager: NSObject {
    }
  
    func restoreTab(_ tab: some TabState) {
@@ -1271,7 +1396,16 @@ index 74619850..1777c5b9 100644
        if let tabURL = tab.visibleURL {
          let request =
            InternalURL.isValid(url: tabURL)
-@@ -1703,7 +1718,7 @@ class TabManager: NSObject {
+@@ -1664,7 +1697,7 @@ class TabManager: NSObject {
+ 
+     // Always make sure there is at least one tab.
+     let isPrivate =
+-      privateBrowsingManager.isPrivateBrowsing || Preferences.Privacy.privateBrowsingOnly.value
++      privateBrowsingManager.isPrivateBrowsing || privateBrowsingOnly
+     return tabToSelect ?? self.addTab(isPrivate: isPrivate)
+   }
+ 
+@@ -1703,7 +1736,7 @@ class TabManager: NSObject {
    /// - Parameter tab: The tab which is removed
    func addTabToRecentlyClosed(_ tab: some TabState) {
      if let savedItem = createRecentlyClosedFromActiveTab(tab) {
@@ -1280,7 +1414,7 @@ index 74619850..1777c5b9 100644
      }
    }
  
-@@ -1717,7 +1732,7 @@ class TabManager: NSObject {
+@@ -1717,7 +1750,7 @@ class TabManager: NSObject {
        }
      }
  
@@ -1289,7 +1423,7 @@ index 74619850..1777c5b9 100644
    }
  
    /// Function to add all the tabs to recently closed before the list is removed entirely by
-@@ -1761,7 +1776,7 @@ class TabManager: NSObject {
+@@ -1761,7 +1794,7 @@ class TabManager: NSObject {
    /// Function used to auto delete outdated Recently Closed Tabs
    func deleteOutdatedRecentlyClosed() {
      // The time interval to remove Recently Closed 3 days
@@ -1298,7 +1432,7 @@ index 74619850..1777c5b9 100644
    }
  
    /// An internal function to create a RecentlyClosed item from a tab
-@@ -1774,7 +1789,8 @@ class TabManager: NSObject {
+@@ -1774,7 +1807,8 @@ class TabManager: NSObject {
        return nil
      }
  
@@ -1308,7 +1442,16 @@ index 74619850..1777c5b9 100644
        !recentlyClosedURL.isNewTabURL
      else {
        return nil
-@@ -1840,7 +1856,8 @@ extension TabManager {
+@@ -1823,7 +1857,7 @@ extension TabManager {
+   /// are the only ones persisted.
+   var canGroupTabsForCurrentMode: Bool {
+     isTabGroupsEnabled && !privateBrowsingManager.isPrivateBrowsing
+-      && !Preferences.Privacy.privateBrowsingOnly.value
++      && !privateBrowsingOnly
+   }
+ 
+   /// Creates a group out of the given tabs, moving them out of any group they are in.
+@@ -1840,7 +1874,8 @@ extension TabManager {
        groupId: group.id,
        windowId: windowId,
        title: title,
@@ -1318,7 +1461,7 @@ index 74619850..1777c5b9 100644
      )
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
      return group
-@@ -1852,7 +1869,7 @@ extension TabManager {
+@@ -1852,7 +1887,7 @@ extension TabManager {
      guard !tabs.isEmpty, tabGroups.contains(group) else { return }
  
      assign(tabs, to: group)
@@ -1327,7 +1470,7 @@ index 74619850..1777c5b9 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1864,7 +1881,7 @@ extension TabManager {
+@@ -1864,7 +1899,7 @@ extension TabManager {
      else { return }
  
      tabGroups[index].title = title
@@ -1336,7 +1479,7 @@ index 74619850..1777c5b9 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1877,7 +1894,7 @@ extension TabManager {
+@@ -1877,7 +1912,7 @@ extension TabManager {
      let tabID = UUID()
      groupIDsByTabID[tabID] = group.id
      let tab = addTab(afterTab: tabs(in: group).last, id: tabID, isPrivate: false)
@@ -1345,7 +1488,7 @@ index 74619850..1777c5b9 100644
      selectTab(tab)
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
      return tab
-@@ -1889,7 +1906,7 @@ extension TabManager {
+@@ -1889,7 +1924,7 @@ extension TabManager {
  
      groupIDsByTabID = groupIDsByTabID.filter { $0.value != group.id }
      tabGroups.removeAll(where: { $0.id == group.id })
@@ -1354,7 +1497,7 @@ index 74619850..1777c5b9 100644
      delegates.forEach { $0.get()?.tabManagerDidChangeTabGroups(self) }
    }
  
-@@ -1922,7 +1939,7 @@ extension TabManager {
+@@ -1922,7 +1957,7 @@ extension TabManager {
      }
      tabGroups = restoredGroups.sorted(by: { $0.index < $1.index }).map(\.group)
      // Groups whose tabs were all discarded (e.g. by auto close) shouldn't linger, in any window
@@ -1363,7 +1506,7 @@ index 74619850..1777c5b9 100644
    }
  
    private func groupableTabs(from tabs: [any TabState]) -> [any TabState] {
-@@ -2024,6 +2041,16 @@ extension WKWebViewConfiguration {
+@@ -2024,6 +2059,16 @@ extension WKWebViewConfiguration {
  }
  
  extension WKWebsiteDataStore {
@@ -1624,7 +1767,7 @@ index 32c0735c..3b284e46 100644
          ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
          completionHandler: { records in
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
-index 068be3b6..a2c6bca9 100644
+index 068be3b6..13ced219 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
 +++ b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/Clearables.swift
 @@ -44,6 +44,8 @@ struct ClearableErrorType: Error {
@@ -1678,6 +1821,27 @@ index 068be3b6..a2c6bca9 100644
        ofTypes: localStorageClearables,
        modifiedSince: Date(timeIntervalSinceReferenceDate: 0)
      )
+@@ -235,14 +239,18 @@ class PlayListCacheClearable: Clearable {
+ 
+ class RecentSearchClearable: Clearable {
+ 
+-  init() {}
++  private let controller: DataController
++
++  init(controller: DataController = .shared) {
++    self.controller = controller
++  }
+ 
+   var label: String {
+     return Strings.recentSearchClearDataToggleOption
+   }
+ 
+   func clear() async throws {
+-    RecentSearch.removeAll()
++    RecentSearch.removeAll(controller: controller)
+   }
+ }
+ 
 diff --git a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift b/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift
 index e807732b..329389fe 100644
 --- a/ios/brave-ios/Sources/Brave/Frontend/Settings/Features/ShieldsPrivacy/ManageWebsiteDataView.swift
@@ -2428,6 +2592,34 @@ index c7d0819e..cd86cff3 100644
 +    initializeOnce()
 +  }
  }
+diff --git a/ios/brave-ios/Sources/Data/models/RecentSearches.swift b/ios/brave-ios/Sources/Data/models/RecentSearches.swift
+index 61e98bbe..c407b0aa 100644
+--- a/ios/brave-ios/Sources/Data/models/RecentSearches.swift
++++ b/ios/brave-ios/Sources/Data/models/RecentSearches.swift
+@@ -109,8 +109,8 @@ final public class RecentSearch: NSManagedObject, CRUD {
+   }
+ 
+   /// Removes the `RecentSearch` objects whose url belongs to one of the `baseDomains` provided.
+-  public class func remove(baseDomains: Set<String>) {
+-    DataController.perform { context in
++  public class func remove(baseDomains: Set<String>, controller: DataController = .shared) {
++    controller.perform { context in
+       // Filter down CoreData db as much as we can
+       let predicates = baseDomains.map { baseDomain in
+         NSPredicate(format: "websiteUrl CONTAINS[c] %@", baseDomain)
+@@ -139,8 +139,10 @@ final public class RecentSearch: NSManagedObject, CRUD {
+     }
+   }
+ 
+-  public static func removeAll() {
+-    RecentSearch.deleteAll()
++  public static func removeAll(controller: DataController = .shared) {
++    controller.perform { context in
++      RecentSearch.deleteAll(context: .existing(context))
++    }
+   }
+ 
+   public static func totalCount() -> Int {
 diff --git a/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift b/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift
 index 15ec4753..b97d2985 100644
 --- a/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift

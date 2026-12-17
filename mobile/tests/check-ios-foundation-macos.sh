@@ -231,6 +231,9 @@ if count != 2:
 )
 for filename in ["SessionTab.swift", "SessionTabGroup.swift", "SessionWindow.swift"]:
     (scratch / filename).write_text((models / filename).read_text().replace("import UIKit\n", ""))
+(scratch / "RecentSearches.swift").write_text(
+    (models / "RecentSearches.swift").read_text().replace("import Shared\n", "import Shared\nimport BraveShared\n")
+)
 domain = (models / "Domain.swift").read_text()
 start = domain.index("  public class func frc(")
 end = domain.index("\n  public class func getOrCreate(", start)
@@ -251,6 +254,7 @@ swiftc -parse-as-library -module-name Data -I "$scratch" -L "$scratch" -lShared 
   "$core/ios/brave-ios/Sources/Data/models/CRUDProtocols.swift" \
   "$scratch/SessionTab.swift" "$scratch/SessionTabGroup.swift" "$scratch/SessionWindow.swift" \
   "$scratch/DomainFixture.swift" \
+  "$scratch/RecentSearches.swift" \
   "$core/ios/brave-ios/Sources/Data/models/RecentlyClosed.swift" \
   "$scratch/ImageSupport.swift" \
   "$scratch/LoggingSupport.swift" "$here/MacDataControllerTests.swift" \
