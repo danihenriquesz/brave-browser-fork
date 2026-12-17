@@ -69,6 +69,10 @@ struct MobileProfilesView: View {
   @State private var confirmRemoval = false
   @State private var errorText: String?
 
+  init(switchProfile: @escaping ProfileSwitchAction) {
+    self.switchProfile = switchProfile
+  }
+
   var body: some View {
     List {
       if let catalog = editor.value {

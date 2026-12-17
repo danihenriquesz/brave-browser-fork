@@ -109,6 +109,25 @@ swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
   -o "$scratch/profile-wallet"
 DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-wallet"
 
+# Exercise the real wallet request registries with separate profile stores.
+python3 - "$core" "$scratch" <<'PY'
+from pathlib import Path
+import sys
+
+core, scratch = map(Path, sys.argv[1:])
+wallet = core / "ios/brave-ios/Sources/BraveWallet"
+for name in ["WalletProviderPermissionRequestsManager.swift", "WalletProviderAccountCreationManager.swift"]:
+    source = (wallet / name).read_text()
+    source = source.replace("import BraveCore\n", "").replace("import Data\n", "")
+    (scratch / name).write_text(source)
+PY
+swiftc -parse-as-library -I "$scratch" -L "$scratch" -lShared \
+  "$scratch/WalletProviderPermissionRequestsManager.swift" \
+  "$scratch/WalletProviderAccountCreationManager.swift" \
+  "$here/MacWalletRequestSupport.swift" "$here/MacWalletRequestTests.swift" \
+  -o "$scratch/profile-wallet-requests"
+DYLD_LIBRARY_PATH="$scratch${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" "$scratch/profile-wallet-requests"
+
 # Compile the actual profile loader methods against a controllable manager.
 python3 - "$core" "$here" "$scratch" <<'PY'
 from pathlib import Path
@@ -257,12 +276,33 @@ for filename in ["SessionTab.swift", "SessionTabGroup.swift", "SessionWindow.swi
 domain = (models / "Domain.swift").read_text()
 start = domain.index("  public class func frc(")
 end = domain.index("\n  public class func getOrCreate(", start)
+wallet_start = domain.index("  public class func setWalletPermissions(")
+wallet_end = domain.index("\n  public func walletPermissions(for coin:", wallet_start)
+internal_start = domain.index("  private static func walletPermissionKey(")
+internal_end = domain.index("\n  @MainActor public class func allDomainsWithExplicitShieldSettings(", internal_start)
 (scratch / "DomainFixture.swift").write_text(
-    "import CoreData\npublic final class Domain: NSManagedObject {\n"
+    "import CoreData\nimport Foundation\n"
+    + "public enum BraveWallet { public enum CoinType: Int { case eth, sol, ada, fil, btc, zec, dot } }\n"
+    + "struct URLOrigin { let serialized: String?; init(url: URL) {\n"
+    + "  if let scheme = url.scheme, let host = url.host { serialized = scheme + \"://\" + host }\n"
+    + "  else { serialized = nil }\n} }\n"
+    + "public final class Domain: NSManagedObject, CRUD {\n"
     + "  @NSManaged var url: String?\n"
+    + "  @NSManaged var wallet_permittedAccounts: String?\n"
+    + "  @NSManaged var wallet_solanaPermittedAcccounts: String?\n"
+    + "  @NSManaged var wallet_cardanoPermittedAccounts: String?\n"
     + "  static func entity(_ context: NSManagedObjectContext) -> NSEntityDescription {\n"
     + "    NSEntityDescription.entity(forEntityName: \"Domain\", in: context)!\n  }\n"
-    + domain[start:end] + "\n}\n"
+    + "  enum SaveStrategy { case persistentStore }\n"
+    + "  static func getOrCreateInternal(_ url: URL, context: NSManagedObjectContext,\n"
+    + "    saveStrategy: SaveStrategy, key: String?) -> Domain {\n"
+    + "    let request = NSFetchRequest<Domain>(entityName: \"Domain\")\n"
+    + "    request.predicate = NSPredicate(format: \"url == %@\", key ?? \"\")\n"
+    + "    if let existing = try? context.fetch(request).first { return existing }\n"
+    + "    let result = Domain(entity: entity(context), insertInto: context)\n"
+    + "    result.url = key; return result\n  }\n"
+    + domain[start:end] + "\n" + domain[wallet_start:wallet_end] + "\n"
+    + domain[internal_start:internal_end] + "\n}\n"
 )
 PY
 

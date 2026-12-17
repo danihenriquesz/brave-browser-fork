@@ -225,6 +225,18 @@ struct MacDataControllerTests {
     precondition(firstDomains.fetchedObjects?.compactMap(\.url) == ["first.example"])
     precondition(secondDomains.fetchedObjects?.compactMap(\.url) == ["second.example"])
 
+    let dapp = URL(string: "https://example.com/dapp")!
+    Domain.setWalletPermissions(forUrl: dapp, coin: .eth, accounts: ["A"], grant: true, controller: sessionA)
+    Domain.setWalletPermissions(forUrl: dapp, coin: .eth, accounts: ["B"], grant: true, controller: sessionB)
+    await sessionA.flushPendingWrites()
+    await sessionB.flushPendingWrites()
+    precondition(Domain.walletPermissions(forUrl: dapp, coin: .eth, controller: sessionA) == ["A"])
+    precondition(Domain.walletPermissions(forUrl: dapp, coin: .eth, controller: sessionB) == ["B"])
+    Domain.setWalletPermissions(forUrl: dapp, coin: .eth, accounts: ["A"], grant: false, controller: sessionA)
+    await sessionA.flushPendingWrites()
+    precondition(Domain.walletPermissions(forUrl: dapp, coin: .eth, controller: sessionA) == [])
+    precondition(Domain.walletPermissions(forUrl: dapp, coin: .eth, controller: sessionB) == ["B"])
+
     for controller in [sessionA, sessionB] {
       controller.perform { context in
         let item = RecentSearch(context: context)

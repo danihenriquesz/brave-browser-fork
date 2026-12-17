@@ -50,6 +50,8 @@ jobs:
             /ios/brave-ios/Sources/Data/models/Domain.swift \
             /ios/brave-ios/Sources/Data/models/Model.xcdatamodeld/Model37.xcdatamodel/contents \
             /ios/brave-ios/Sources/BraveWallet/Keychain.swift \
+            /ios/brave-ios/Sources/BraveWallet/WalletProviderPermissionRequestsManager.swift \
+            /ios/brave-ios/Sources/BraveWallet/WalletProviderAccountCreationManager.swift \
             /ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift \
             /ios/brave-ios/Sources/Preferences/Preferences.swift
           git -C "$core" checkout --quiet HEAD
@@ -70,6 +72,8 @@ jobs:
             --include=ios/brave-ios/Sources/Data/models/RecentSearches.swift \
             --include=ios/brave-ios/Sources/Data/models/Domain.swift \
             --include=ios/brave-ios/Sources/BraveWallet/Crypto/Stores/KeyringStore.swift \
+            --include=ios/brave-ios/Sources/BraveWallet/WalletProviderPermissionRequestsManager.swift \
+            --include=ios/brave-ios/Sources/BraveWallet/WalletProviderAccountCreationManager.swift \
             --include=ios/brave-ios/Sources/Preferences/Preferences.swift \
             "$GITHUB_WORKSPACE/mobile/patches/ios.patch"
       - name: Exercise profile data and preferences
